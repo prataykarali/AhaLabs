@@ -1,0 +1,6 @@
+{
+  "name": "Ahaboard Studio",
+  "description": "AI interactive whiteboard tutor with live stopwatch & MCQ checkpoints, NextWork-style project & course roadmaps, and Elephant-Goldfish security guard.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

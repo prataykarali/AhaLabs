@@ -1,0 +1,245 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Startup connectivity verification check
+    match /test/connection {
+      allow get: if true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'preferredLanguage', 'dailyLimitMinutes',
+        'dailyTaskCap', 'weeklyHourCap', 'streakDays', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'displayName', 'preferredLanguage', 'dailyLimitMinutes',
+        'dailyTaskCap', 'weeklyHourCap', 'streakDays', 'mcpTokenId', 'createdAt', 'updatedAt'
+      ]) &&
+      data.uid == userId &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+      data.preferredLanguage is string && data.preferredLanguage.size() >= 2 && data.preferredLanguage.size() <= 40 &&
+      data.dailyLimitMinutes is int && data.dailyLimitMinutes >= 15 && data.dailyLimitMinutes <= 480 &&
+      data.dailyTaskCap is int && data.dailyTaskCap >= 1 && data.dailyTaskCap <= 12 &&
+      (data.weeklyHourCap is int || data.weeklyHourCap is float) && data.weeklyHourCap >= 1 && data.weeklyHourCap <= 60 &&
+      data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 36500 &&
+      (!('mcpTokenId' in data) || (data.mcpTokenId is string && data.mcpTokenId.size() <= 128)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidBoard(data, userId, boardId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'mode', 'title', 'subject', 'language',
+        'prompt', 'steps', 'transcript', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'ownerId', 'mode', 'title', 'subject', 'language',
+        'prompt', 'steps', 'transcript', 'quiz', 'traps',
+        'estimatedMinutes', 'elapsedSeconds', 'lectureDepth',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.id == boardId &&
+      data.ownerId == userId &&
+      data.mode in ['topic', 'exam', 'homework'] &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+      data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
+      data.language is string && data.language.size() >= 2 && data.language.size() <= 40 &&
+      data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 4000 &&
+      data.steps is list && data.steps.size() <= 60 &&
+      data.transcript is list && data.transcript.size() <= 150 &&
+      (!('quiz' in data) || (data.quiz is list && data.quiz.size() <= 30)) &&
+      (!('traps' in data) || (data.traps is list && data.traps.size() <= 30)) &&
+      (!('estimatedMinutes' in data) || (data.estimatedMinutes is int && data.estimatedMinutes >= 1 && data.estimatedMinutes <= 180)) &&
+      (!('elapsedSeconds' in data) || (data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 36000)) &&
+      (!('lectureDepth' in data) || (data.lectureDepth in ['quick', 'standard', 'deep'])) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidScratchpad(data, userId, scratchpadId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'title', 'annotations', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'ownerId', 'boardId', 'title', 'annotations', 'createdAt', 'updatedAt'
+      ]) &&
+      data.id == scratchpadId &&
+      data.ownerId == userId &&
+      (!('boardId' in data) || (data.boardId is string && data.boardId.size() <= 128)) &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+      data.annotations is list && data.annotations.size() <= 250 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCourse(data, userId, courseId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'title', 'code', 'sourceType',
+        'deadlines', 'topics', 'traps', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'ownerId', 'title', 'code', 'sourceType', 'sourceUrl',
+        'deadlines', 'topics', 'traps', 'createdAt', 'updatedAt'
+      ]) &&
+      data.id == courseId &&
+      data.ownerId == userId &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+      data.code is string && data.code.size() >= 1 && data.code.size() <= 40 &&
+      data.sourceType in ['moodle', 'canvas', 'ics', 'url', 'pdf', 'sample'] &&
+      (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 1000)) &&
+      data.deadlines is list && data.deadlines.size() <= 50 &&
+      data.topics is list && data.topics.size() <= 60 &&
+      data.traps is list && data.traps.size() <= 30 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidRoadmap(data, userId, roadmapId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'title', 'goal', 'dailyLimitMinutes',
+        'dailyTaskCap', 'weeklyHourCap', 'projects', 'dailyLog', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'ownerId', 'planMode', 'difficulty', 'title', 'goal', 'dailyLimitMinutes',
+        'dailyTaskCap', 'weeklyHourCap', 'projects', 'dailyLog', 'bookmarked', 'portfolioSummary', 'createdAt', 'updatedAt'
+      ]) &&
+      data.id == roadmapId &&
+      data.ownerId == userId &&
+      (!('planMode' in data) || (data.planMode in ['single_project', 'course_x_project', 'multi_project'])) &&
+      (!('difficulty' in data) || (data.difficulty in ['Beginner', 'Intermediate', 'Advanced'])) &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+      data.goal is string && data.goal.size() >= 1 && data.goal.size() <= 1000 &&
+      data.dailyLimitMinutes is int && data.dailyLimitMinutes >= 15 && data.dailyLimitMinutes <= 480 &&
+      data.dailyTaskCap is int && data.dailyTaskCap >= 1 && data.dailyTaskCap <= 12 &&
+      (data.weeklyHourCap is int || data.weeklyHourCap is float) && data.weeklyHourCap >= 1 && data.weeklyHourCap <= 60 &&
+      data.projects is list && data.projects.size() <= 12 &&
+      data.dailyLog is map &&
+      (!('bookmarked' in data) || data.bookmarked is bool) &&
+      (!('portfolioSummary' in data) || (data.portfolioSummary is string && data.portfolioSummary.size() <= 8000)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'preferredLanguage', 'dailyLimitMinutes',
+          'dailyTaskCap', 'weeklyHourCap', 'streakDays', 'mcpTokenId', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /boards/{boardId} {
+        allow get: if isValidId(userId) && isValidId(boardId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(boardId) && isOwner(userId) &&
+          isValidBoard(incoming(), userId, boardId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(boardId) && isOwner(userId) &&
+          isValidBoard(incoming(), userId, boardId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'subject', 'language', 'steps', 'transcript',
+            'quiz', 'traps', 'estimatedMinutes', 'elapsedSeconds', 'lectureDepth', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(boardId) && isOwner(userId);
+      }
+
+      match /scratchpads/{scratchpadId} {
+        allow get: if isValidId(userId) && isValidId(scratchpadId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(scratchpadId) && isOwner(userId) &&
+          isValidScratchpad(incoming(), userId, scratchpadId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(scratchpadId) && isOwner(userId) &&
+          isValidScratchpad(incoming(), userId, scratchpadId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'boardId', 'title', 'annotations', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(scratchpadId) && isOwner(userId);
+      }
+
+      match /courses/{courseId} {
+        allow get: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(courseId) && isOwner(userId) &&
+          isValidCourse(incoming(), userId, courseId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(courseId) && isOwner(userId) &&
+          isValidCourse(incoming(), userId, courseId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'code', 'sourceType', 'sourceUrl', 'deadlines', 'topics', 'traps', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
+      }
+
+      match /roadmaps/{roadmapId} {
+        allow get: if isValidId(userId) && isValidId(roadmapId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(roadmapId) && isOwner(userId) &&
+          isValidRoadmap(incoming(), userId, roadmapId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(roadmapId) && isOwner(userId) &&
+          isValidRoadmap(incoming(), userId, roadmapId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'planMode', 'difficulty', 'title', 'goal', 'dailyLimitMinutes', 'dailyTaskCap',
+            'weeklyHourCap', 'projects', 'dailyLog', 'bookmarked', 'portfolioSummary', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(roadmapId) && isOwner(userId);
+      }
+    }
+  }
+}

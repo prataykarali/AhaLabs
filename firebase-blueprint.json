@@ -1,0 +1,125 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Student account settings, daily/weekly pacing defaults, and streak state.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "preferredLanguage": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "dailyLimitMinutes": { "type": "integer" },
+        "dailyTaskCap": { "type": "integer" },
+        "weeklyHourCap": { "type": "number" },
+        "streakDays": { "type": "integer" },
+        "mcpTokenId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "preferredLanguage", "dailyLimitMinutes", "dailyTaskCap", "weeklyHourCap", "streakDays", "createdAt", "updatedAt"]
+    },
+    "WhiteboardSession": {
+      "title": "WhiteboardSession",
+      "description": "AI-authored whiteboard tutoring session (read-only against student drawing, separate from UserScratchpad).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mode": { "type": "string", "enum": ["topic", "exam", "homework"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "language": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "estimatedMinutes": { "type": "integer" },
+        "elapsedSeconds": { "type": "integer" },
+        "lectureDepth": { "type": "string", "enum": ["quick", "standard", "deep"] },
+        "steps": { "type": "array" },
+        "transcript": { "type": "array" },
+        "quiz": { "type": "array" },
+        "traps": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "mode", "title", "subject", "language", "prompt", "steps", "transcript", "createdAt", "updatedAt"]
+    },
+    "UserScratchpad": {
+      "title": "UserScratchpad",
+      "description": "Dedicated student drawing and sticky-note board kept strictly separate from the AI teaching board.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boardId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "annotations": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "annotations", "createdAt", "updatedAt"]
+    },
+    "CollegeCourse": {
+      "title": "CollegeCourse",
+      "description": "Imported Moodle, Canvas, ICS calendar, URL-scraped, or uploaded syllabus course record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "sourceType": { "type": "string", "enum": ["moodle", "canvas", "ics", "url", "pdf", "sample"] },
+        "sourceUrl": { "type": "string", "maxLength": 1000 },
+        "deadlines": { "type": "array" },
+        "topics": { "type": "array" },
+        "traps": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "code", "sourceType", "deadlines", "topics", "traps", "createdAt", "updatedAt"]
+    },
+    "LearningRoadmap": {
+      "title": "LearningRoadmap",
+      "description": "NextWork-style single project, Course x Project bundle, or multi-project roadmap with daily/weekly limits and video references.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planMode": { "type": "string", "enum": ["single_project", "course_x_project", "multi_project"] },
+        "difficulty": { "type": "string", "enum": ["Beginner", "Intermediate", "Advanced"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "goal": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "dailyLimitMinutes": { "type": "integer" },
+        "dailyTaskCap": { "type": "integer" },
+        "weeklyHourCap": { "type": "number" },
+        "projects": { "type": "array" },
+        "dailyLog": { "type": "object" },
+        "bookmarked": { "type": "boolean" },
+        "portfolioSummary": { "type": "string", "maxLength": 8000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "goal", "dailyLimitMinutes", "dailyTaskCap", "weeklyHourCap", "projects", "dailyLog", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private student profile and pacing preferences owned by userId."
+    },
+    "/users/{userId}/boards/{boardId}": {
+      "schema": { "$ref": "#/entities/WhiteboardSession" },
+      "description": "Saved AI whiteboard lessons owned by userId."
+    },
+    "/users/{userId}/scratchpads/{scratchpadId}": {
+      "schema": { "$ref": "#/entities/UserScratchpad" },
+      "description": "Separate student drawing scratchpads owned by userId."
+    },
+    "/users/{userId}/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/CollegeCourse" },
+      "description": "Connected college courses, deadlines, and cram traps owned by userId."
+    },
+    "/users/{userId}/roadmaps/{roadmapId}": {
+      "schema": { "$ref": "#/entities/LearningRoadmap" },
+      "description": "Single-project, Course x Project, and multi-project roadmaps owned by userId."
+    }
+  }
+}
