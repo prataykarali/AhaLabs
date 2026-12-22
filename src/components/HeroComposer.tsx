@@ -451,6 +451,9 @@ export function HeroComposer({
                 {isGenerating ? 'Preparing…' : 'Start Lecture'}
               </button>
             </div>
+            <p className="text-[11px] sm:text-xs text-[var(--text-muted)] leading-snug pt-0.5 text-center sm:text-left">
+              No account needed for the sample whiteboard, sample roadmaps, or syllabus tools. Sign in with Google or add an API key for custom AI generation.
+            </p>
           </form>
         </div>
       </section>

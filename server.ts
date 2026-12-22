@@ -1791,6 +1791,180 @@ Return JSON: { "title": "...", "code": "CS 101", "topics": ["up to 8"], "traps":
   app.get('/api/mcp/workspace', rateLimit(60), handleGetWorkspaceState);
   app.post('/api/mcp', rateLimit(60), handleMcpRpc);
 
+  // 16b. Human & AI Search Discovery Endpoints (robots.txt, sitemap.xml, llms.txt, manifest.webmanifest)
+  const resolvePublicOrigin = (): string => {
+    const raw = process.env.APP_URL?.trim();
+    if (raw && raw !== 'MY_APP_URL') {
+      try {
+        const u = new URL(raw);
+        if (u.protocol === 'https:') return u.origin;
+      } catch {
+        // Fallback below
+      }
+    }
+    return 'https://owlet-studio.ai.studio';
+  };
+
+  const buildLlmsMarkdown = (origin: string): string => `# Owlet Studio
+
+> Interactive AI whiteboard tutor with step-by-step diagrams, checkpoint quizzes, a separate student scratchpad, guided project roadmaps, college syllabus tools, and a VS Code MCP bridge.
+
+Owlet Studio is a free-to-try browser learning studio. Its sample whiteboard, sample roadmaps, topic research, public URL syllabus extraction, ICS calendar parser, and heuristic PDF/text syllabus parser work without creating an account.
+
+## Live URLs
+- Studio Home: ${origin}/
+- Guest Sample Whiteboard (no sign-in, starts muted): ${origin}/?demo=whiteboard
+- Roadmaps Catalog: ${origin}/?view=roadmaps
+- College Hub: ${origin}/?view=college
+- VS Code & MCP Bridge: ${origin}/?view=vscode
+- Sitemap: ${origin}/sitemap.xml
+
+## Core Workspaces
+- **Owlet Whiteboard**: Progressive visual lessons with checkpoint MCQ quizzes, built-in step-below remediation for wrong answers, neural voice narration (starts muted on shared links), and a separate student scratchpad overlay.
+- **Owlet Roadmaps**: Single side-project and Course x Project roadmaps with daily pacing caps, next-incomplete-milestone spotlight, prerequisite/completion states, starter ZIP packaging, and optional GitHub export.
+- **Owlet College**: Bring a course from topic research, public HTTPS syllabus URLs, PDF/image/text uploads, ICS calendar feeds, or Moodle REST tokens (masked, ephemeral).
+- **VS Code & MCP Bridge**: Pre-configured \`.vscode/mcp.json\` and \`ahaboard-mcp-bridge.mjs\` exposing 6 JSON-RPC MCP tools (\`get_today_milestone\`, \`complete_roadmap_milestone\`, \`explain_concept_on_board\`, \`get_college_deadlines\`, \`scrape_college_syllabus\`, \`discover_study_resources\`).
+
+## Account & Security Boundaries
+- **Works without an account**: Sample whiteboard (\`/?demo=whiteboard\`), quiz & built-in step-below remediation, scratchpad, sample roadmaps, topic research, public URL extraction, heuristic text/PDF syllabus parsing, ICS calendar parsing, and local MCP tool inspection.
+- **Requires Google sign-in or BYOK API key**: Live AI generation for custom whiteboard lessons, roadmap creation/chat, and mid-lecture AI clarification.
+- **Security Controls**: Stateless Elephant-Goldfish input checks (prompt injection, XSS, RCE, secret leaks), DNS-validated SSRF confinement on outbound URL fetches, upload magic-byte checks, strict scaffold path validation, and non-cacheable \`/api\` responses (\`Cache-Control: no-store\`).
+`;
+
+  const prefersMarkdown = (acceptHeader: string | undefined): boolean => {
+    if (!acceptHeader) return false;
+    const lower = acceptHeader.toLowerCase();
+    if (!lower.includes('text/markdown')) return false;
+    const getQ = (mime: string): number => {
+      const m = lower.match(new RegExp(`${mime.replace('/', '\\/')}\\s*(?:;[^,]*)?`));
+      if (!m) return -1;
+      const q = m[0].match(/;\s*q\s*=\s*([0-9.]+)/);
+      return q ? Number.parseFloat(q[1]) : 1;
+    };
+    const mdQ = getQ('text/markdown');
+    const htmlQ = getQ('text/html');
+    return mdQ > 0 && mdQ > htmlQ;
+  };
+
+  app.get('/robots.txt', (_req, res) => {
+    const origin = resolvePublicOrigin();
+    const body = [
+      'User-agent: Googlebot',
+      'Allow: /',
+      'Disallow: /api/',
+      '',
+      'User-agent: OAI-SearchBot',
+      'Allow: /',
+      'Disallow: /api/',
+      'Content-Signal: ai-input=yes, search=yes',
+      '',
+      'User-agent: ChatGPT-User',
+      'Allow: /',
+      'Disallow: /api/',
+      'Content-Signal: ai-input=yes, search=yes',
+      '',
+      'User-agent: Claude-SearchBot',
+      'Allow: /',
+      'Disallow: /api/',
+      'Content-Signal: ai-input=yes, search=yes',
+      '',
+      'User-agent: PerplexityBot',
+      'Allow: /',
+      'Disallow: /api/',
+      'Content-Signal: ai-input=yes, search=yes',
+      '',
+      'User-agent: Applebot',
+      'Allow: /',
+      'Disallow: /api/',
+      '',
+      'User-agent: *',
+      'Allow: /',
+      'Disallow: /api/',
+      'Content-Signal: ai-input=yes, search=yes',
+      '',
+      `Sitemap: ${origin}/sitemap.xml`,
+      '',
+    ].join('\n');
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200).send(body);
+  });
+
+  app.get('/sitemap.xml', (_req, res) => {
+    const origin = resolvePublicOrigin();
+    const lastmod = '2026-12-22';
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>${origin}/</loc>
+    <lastmod>${lastmod}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>${origin}/?demo=whiteboard</loc>
+    <lastmod>${lastmod}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>${origin}/?view=roadmaps</loc>
+    <lastmod>${lastmod}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>${origin}/?view=college</loc>
+    <lastmod>${lastmod}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>${origin}/?view=vscode</loc>
+    <lastmod>${lastmod}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+</urlset>
+`;
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200).send(xml);
+  });
+
+  app.get('/llms.txt', (_req, res) => {
+    res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200).send(buildLlmsMarkdown(resolvePublicOrigin()));
+  });
+
+  app.get('/manifest.webmanifest', (_req, res) => {
+    const manifest = {
+      name: 'Owlet Studio',
+      short_name: 'Owlet',
+      description: 'Interactive AI whiteboard tutor, guided project roadmaps, college syllabus tools, and VS Code MCP bridge.',
+      start_url: '/',
+      display: 'standalone',
+      background_color: '#151318',
+      theme_color: '#f5c04a',
+      icons: [
+        {
+          src: '/favicon.ico',
+          sizes: 'any',
+          type: 'image/svg+xml',
+        },
+        {
+          src: '/ahaboard-social.jpg',
+          sizes: '1200x630',
+          type: 'image/jpeg',
+        },
+      ],
+    };
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200).send(JSON.stringify(manifest));
+  });
+
   // 17. Vite Dev Middleware / Production Static Assets
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
@@ -1801,6 +1975,15 @@ Return JSON: { "title": "...", "code": "CS 101", "topics": ["up to 8"], "traps":
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
+    app.get('/', (req, res, next) => {
+      res.setHeader('Vary', 'Accept');
+      if (prefersMarkdown(req.header('accept'))) {
+        res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        return res.status(200).send(buildLlmsMarkdown(resolvePublicOrigin()));
+      }
+      return next();
+    });
     app.use(express.static(distDir));
     // The browser app uses query parameters on /, not path-based routes.
     app.use((_req, res) => {

@@ -89,7 +89,14 @@ export default function App() {
   );
 
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
-  const [view, setView] = useState<AppView>(() => openSharedDemo ? 'board' : 'home');
+  const [view, setView] = useState<AppView>(() => {
+    if (openSharedDemo) return 'board';
+    const requestedView = new URLSearchParams(window.location.search).get('view');
+    if (requestedView === 'roadmaps' || requestedView === 'college' || requestedView === 'vscode') {
+      return requestedView;
+    }
+    return 'home';
+  });
   const [mode, setMode] = useState<LessonMode>('topic');
   const [boards, setBoards] = useState<WhiteboardLesson[]>(initialLocal.current.boards);
   const [scratchpads, setScratchpads] = useState<Record<string, UserScratchpad>>(initialLocal.current.scratchpads);
@@ -248,13 +255,21 @@ export default function App() {
 
   const navigate = (nextView: AppView) => {
     const apply = () => {
+      const url = new URL(window.location.href);
+      let changed = false;
       if (nextView !== 'board') {
         setOpenSharedDemo(false);
-        const url = new URL(window.location.href);
         if (url.searchParams.get('demo') === WHITEBOARD_DEMO) {
           url.searchParams.delete('demo');
-          window.history.replaceState(window.history.state, '', url);
+          changed = true;
         }
+      }
+      if (url.searchParams.has('view') && url.searchParams.get('view') !== nextView) {
+        url.searchParams.delete('view');
+        changed = true;
+      }
+      if (changed) {
+        window.history.replaceState(window.history.state, '', url);
       }
       setView(nextView);
       window.scrollTo(0, 0);

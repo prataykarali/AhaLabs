@@ -80,18 +80,70 @@ def main() -> int:
         data = json.loads(raw.decode("utf-8"))
         return status == 200 and data.get("authenticated") is False, f"status={status} auth={data.get('authenticated')}"
 
-    # 3. Root HTML SEO/brand tags
+    # 3. Root HTML SEO/brand tags + JSON-LD + Twitter Card
     def c_root_html() -> tuple[bool, str]:
-        status, _, raw = http_call("GET", f"{base}/")
+        status, h, raw = http_call("GET", f"{base}/", headers={"Accept": "text/html,application/xhtml+xml"})
         html = raw.decode("utf-8", errors="ignore")
         ok = (
             status == 200
+            and "text/html" in h.get("content-type", "")
             and "Owlet Studio" in html
             and f'<link rel="canonical" href="{base}/">' in html
             and f'<meta property="og:url" content="{base}/">' in html
             and f'<meta property="og:image" content="{base}/ahaboard-social.jpg">' in html
+            and 'name="twitter:title"' in html
+            and 'application/ld+json' in html
+            and '"@type":"WebApplication"' in html
+            and "accept" in h.get("vary", "").lower()
         )
-        return ok, f"status={status} len={len(html)}"
+        return ok, f"status={status} ct={h.get('content-type')} vary={h.get('vary')} len={len(html)}"
+
+    # 3b. Markdown delivery for AI agents on GET /
+    def c_root_markdown() -> tuple[bool, str]:
+        status, h, raw = http_call("GET", f"{base}/", headers={"Accept": "text/markdown"})
+        text = raw.decode("utf-8", errors="ignore")
+        ok = (
+            status == 200
+            and "text/markdown" in h.get("content-type", "")
+            and "accept" in h.get("vary", "").lower()
+            and "# Owlet Studio" in text
+        )
+        return ok, f"status={status} ct={h.get('content-type')} vary={h.get('vary')}"
+
+    # 3c. robots.txt, sitemap.xml, llms.txt, manifest.webmanifest
+    def c_robots() -> tuple[bool, str]:
+        status, _, raw = http_call("GET", f"{base}/robots.txt")
+        text = raw.decode("utf-8", errors="ignore")
+        ok = (
+            status == 200
+            and "Disallow: /api/" in text
+            and "Content-Signal:" in text
+            and f"Sitemap: {base}/sitemap.xml" in text
+        )
+        return ok, f"status={status} len={len(text)}"
+
+    def c_sitemap() -> tuple[bool, str]:
+        status, h, raw = http_call("GET", f"{base}/sitemap.xml")
+        text = raw.decode("utf-8", errors="ignore")
+        ok = (
+            status == 200
+            and "xml" in h.get("content-type", "")
+            and f"<loc>{base}/</loc>" in text
+            and f"<loc>{base}/?demo=whiteboard</loc>" in text
+        )
+        return ok, f"status={status} ct={h.get('content-type')}"
+
+    def c_llms() -> tuple[bool, str]:
+        status, h, raw = http_call("GET", f"{base}/llms.txt")
+        text = raw.decode("utf-8", errors="ignore")
+        ok = status == 200 and "text/markdown" in h.get("content-type", "") and "Owlet Studio" in text
+        return ok, f"status={status} ct={h.get('content-type')} len={len(text)}"
+
+    def c_manifest() -> tuple[bool, str]:
+        status, h, raw = http_call("GET", f"{base}/manifest.webmanifest")
+        data = json.loads(raw.decode("utf-8"))
+        ok = status == 200 and "manifest" in h.get("content-type", "") and data.get("name") == "Owlet Studio"
+        return ok, f"status={status} name={data.get('name')}"
 
     # 4. Favicon
     def c_favicon() -> tuple[bool, str]:
@@ -251,7 +303,12 @@ def main() -> int:
 
     check("GET /api/health + headers", c_health)
     check("GET /api/auth/session (guest)", c_session)
-    check("GET / SEO & Owlet branding", c_root_html)
+    check("GET / SEO, JSON-LD & Owlet branding", c_root_html)
+    check("GET / Accept: text/markdown", c_root_markdown)
+    check("GET /robots.txt", c_robots)
+    check("GET /sitemap.xml", c_sitemap)
+    check("GET /llms.txt", c_llms)
+    check("GET /manifest.webmanifest", c_manifest)
     check("GET /favicon.ico", c_favicon)
     check("GET /ahaboard-social.jpg", make_asset_check("/ahaboard-social.jpg"))
     check("GET owl tutor avatar", make_asset_check("/src/assets/images/owl_tutor_whiteboard_1797482880152.jpg"))

@@ -1811,7 +1811,7 @@ export function RoadmapStudio({
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <Layers className="w-3 h-3" />
-                          {moduleCount} {moduleCount === 1 ? 'module' : 'modules'} · {milestoneCount} steps
+                          {moduleCount} {moduleCount === 1 ? 'module' : 'modules'} · {milestoneCount} {milestoneCount === 1 ? 'step' : 'steps'}
                         </span>
                       </div>
                       <h3 className="font-display text-lg font-semibold leading-snug">{item.title}</h3>

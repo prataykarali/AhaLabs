@@ -17,6 +17,43 @@ function publicPageTags(value: string | undefined): HtmlTagDescriptor[] {
 
   const image = new URL('/ahaboard-social.jpg', url).href;
   const alt = 'Owlet Studio: an interactive AI whiteboard showing a computer vision quiz.';
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebSite',
+        '@id': `${url.href}#website`,
+        name: 'Owlet Studio',
+        url: url.href,
+        description:
+          'Interactive AI whiteboard tutor with step-by-step diagrams, checkpoint quizzes, separate student scratchpad, guided project roadmaps, college syllabus tools, and VS Code MCP bridge.',
+      },
+      {
+        '@type': 'WebApplication',
+        '@id': `${url.href}#app`,
+        name: 'Owlet Studio',
+        url: url.href,
+        applicationCategory: 'EducationalApplication',
+        operatingSystem: 'Any (Web Browser)',
+        isAccessibleForFree: true,
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'USD',
+        },
+        screenshot: image,
+        featureList: [
+          'Interactive whiteboard sample usable without an account (/?demo=whiteboard)',
+          'Checkpoint MCQ quizzes with step-below remediation',
+          'Separate student scratchpad overlay',
+          'Guided project and Course x Project roadmaps with daily pacing',
+          'College syllabus, topic research, ICS calendar, and Moodle import connectors',
+          'VS Code MCP bridge with 6 JSON-RPC tools and Elephant-Goldfish security checks',
+        ],
+      },
+    ],
+  };
+
   return [
     {tag: 'link', attrs: {rel: 'canonical', href: url.href}},
     {tag: 'meta', attrs: {property: 'og:url', content: url.href}},
@@ -28,6 +65,11 @@ function publicPageTags(value: string | undefined): HtmlTagDescriptor[] {
     {tag: 'meta', attrs: {name: 'twitter:card', content: 'summary_large_image'}},
     {tag: 'meta', attrs: {name: 'twitter:image', content: image}},
     {tag: 'meta', attrs: {name: 'twitter:image:alt', content: alt}},
+    {
+      tag: 'script',
+      attrs: {type: 'application/ld+json'},
+      children: JSON.stringify(jsonLd),
+    },
   ];
 }
 

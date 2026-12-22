@@ -8,6 +8,14 @@
       name="description"
       content="See a diagram, answer a quiz, and plan the next step. Try the Owlet Whiteboard sample without an account, explore project roadmaps, or organize your college syllabus."
     />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1"
+    />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#151318" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbf7ee" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="alternate" type="text/markdown" href="/llms.txt" title="Owlet Studio Summary for AI Agents" />
     <meta property="og:title" content="Owlet Studio | AI Whiteboard, Roadmaps & College Study" />
     <meta
       property="og:description"
@@ -15,6 +23,11 @@
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Owlet Studio" />
+    <meta name="twitter:title" content="Owlet Studio | AI Whiteboard, Roadmaps & College Study" />
+    <meta
+      name="twitter:description"
+      content="See a diagram, answer a quiz, and plan the next step. Try the sample whiteboard without an account."
+    />
     <link
       rel="icon"
       type="image/svg+xml"
@@ -29,8 +42,26 @@
   </head>
   <body>
     <noscript>
-      <h1>Owlet Studio</h1>
-      <p>See a diagram, answer a quiz, and plan the next step. Enable JavaScript to try Owlet Whiteboard, Owlet Roadmaps, and Owlet College.</p>
+      <main>
+        <h1>Owlet Studio — Interactive AI Whiteboard, Roadmaps &amp; College Study</h1>
+        <p>
+          Owlet Studio is a browser-based learning studio where learners see a diagram drawn step by step,
+          pause for a checkpoint quiz, and turn a syllabus or project goal into a structured study plan.
+          You can explore the interactive sample whiteboard, sample roadmaps, topic research, and syllabus
+          and calendar parsers without creating an account.
+        </p>
+        <ul>
+          <li><strong>Owlet Whiteboard:</strong> Progressive visual lessons with checkpoint quizzes, built-in step-below remediation for wrong answers, neural narration (starts muted on shared links), and a separate student scratchpad.</li>
+          <li><strong>Owlet Roadmaps:</strong> Guided single-project and Course × Project tracks with daily pacing limits, next-milestone spotlights, starter ZIP downloads, and GitHub export.</li>
+          <li><strong>Owlet College:</strong> Import courses from topic research, public HTTPS syllabus pages, PDF/image/text uploads, ICS calendar feeds, or Moodle REST tokens.</li>
+          <li><strong>VS Code &amp; MCP Bridge:</strong> Pre-wired <code>.vscode/mcp.json</code> and six JSON-RPC MCP tools guarded by stateless Elephant-Goldfish input, SSRF, and file checks.</li>
+        </ul>
+        <p>
+          Enable JavaScript to use the interactive studio, try the
+          <a href="/?demo=whiteboard">guest sample whiteboard</a>, or read the plain-text
+          <a href="/llms.txt">AI-readable summary (llms.txt)</a>.
+        </p>
+      </main>
     </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
