@@ -7,7 +7,10 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 
 const MEDIA_DIR = path.resolve(process.cwd(), 'public/assets/media');
-const FRAMES_ROOT = path.resolve(process.cwd(), 'public/frames');
+const PUBLIC_FRAMES_ROOT = path.resolve(process.cwd(), 'public/frames');
+const FRAMES_ROOT = fs.existsSync(PUBLIC_FRAMES_ROOT)
+  ? PUBLIC_FRAMES_ROOT
+  : path.resolve(process.cwd(), 'dist/frames');
 
 export interface FramesManifest {
   homeFrames: string[];

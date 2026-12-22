@@ -2,7 +2,6 @@ import 'dotenv/config';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createServer as createViteServer } from 'vite';
 import type {
   BoardPrimitive,
   BoardStep,
@@ -1684,6 +1683,7 @@ Return JSON: { "title": "...", "code": "CS 101", "topics": ["up to 8"], "traps":
 
   // 17. Vite Dev Middleware / Production Static Assets
   if (!isProduction) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

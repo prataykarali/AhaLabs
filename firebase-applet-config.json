@@ -1,12 +1,11 @@
 {
-  "projectId": "gen-lang-client-0289062721",
-  "appId": "1:625768932738:web:e5f5b73570ebab612b1b9b",
-  "apiKey": "AIzaSyCtHu5LV2XCH-_Q3RN-oqFVXZBP4YJ5I2s",
-  "authDomain": "gen-lang-client-0289062721.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-2d6425ba-02dc-439b-88b9-69a6171df012",
-  "storageBucket": "gen-lang-client-0289062721.firebasestorage.app",
-  "messagingSenderId": "625768932738",
-  "measurementId": "",
-  "oAuthClientId": "625768932738-3d4hno0ip3r1fode52vsi6ra97bdeqds.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "apiKey": "AIzaSyANNtK001XmQffJiC1U2ngwXTTnCRihhOo",
+  "appId": "1:801847464775:web:b48443015cef6e037a7262",
+  "authDomain": "ceremonial-oarlock-hc43l.firebaseapp.com",
+  "messagingSenderId": "801847464775",
+  "projectId": "ceremonial-oarlock-hc43l",
+  "projectNumber": "801847464775",
+  "storageBucket": "ceremonial-oarlock-hc43l.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "ai-studio-25053cbf-b2cc-49c7-ab58-7e0d751e6f32"
 }
