@@ -1,9 +1,22 @@
-import * as cheerio from 'cheerio';
+import { selectAll, selectOne } from 'css-select';
+import { removeElement, textContent } from 'domutils';
+import { parse } from 'parse5';
+import { adapter, type Htmlparser2TreeAdapterMap } from 'parse5-htmlparser2-tree-adapter';
+
 import type { StudyResource } from '../src/shared/types';
 import { auditUrlWithGoldfish, isolateUntrustedData } from './egmSecurityGuard';
 import { extractUrlWithGemini, isGeminiConfigured, searchLiveWebWithGemini } from './geminiClient';
 import { ApiQuotaError, callNvidiaChat, extractJsonFromText, type NvidiaRequestContext } from './nvidiaClient';
 import { assertSafeExternalUrl, fetchSafeExternal, readBoundedBody } from './urlSecurity';
+
+type HtmlNode = Htmlparser2TreeAdapterMap['childNode'];
+type HtmlElement = Htmlparser2TreeAdapterMap['element'];
+const findAll = selectAll<HtmlNode, HtmlElement>;
+const findFirst = selectOne<HtmlNode, HtmlElement>;
+
+function parseHtml(html: string) {
+  return parse<Htmlparser2TreeAdapterMap>(html, { treeAdapter: adapter }).children;
+}
 
 export interface ScrapedPageResult {
   url: string;
@@ -173,7 +186,7 @@ export function parseJinaMarkdown(rawMarkdown: string, targetUrl: string): {
 /**
  * Free 3-tier web crawler (zero SCRAPLING_SERVICE_URL, zero API key required):
  * 1. Free Jina Reader Markdown Crawler (https://r.jina.ai/<url> — Crawl4AI-style JS-rendered Markdown)
- * 2. Built-in Adaptive DOM HTML extractor (cheerio)
+ * 2. Built-in Adaptive DOM HTML extractor (parse5)
  * 3. Gemini url_context fallback (if GEMINI_API_KEY is configured)
  */
 export async function adaptiveScrapeUrl(targetUrl: string): Promise<ScrapedPageResult> {
@@ -214,7 +227,7 @@ export async function adaptiveScrapeUrl(targetUrl: string): Promise<ScrapedPageR
     // Fall through cleanly to Tier 2 built-in Adaptive DOM
   }
 
-  // Tier 2: Built-in Adaptive DOM HTML crawler (cheerio)
+  // Tier 2: Built-in Adaptive DOM HTML crawler (parse5)
   let html = '';
   try {
     const res = await fetchSafeExternal(safeTarget, {
@@ -256,39 +269,41 @@ export async function adaptiveScrapeUrl(targetUrl: string): Promise<ScrapedPageR
 }
 
 export function parseSyllabusHtml(html: string, targetUrl: string): ScrapedPageResult {
-  const $ = cheerio.load(html);
+  const document = parseHtml(html);
+  const titleNode = findFirst('title', document);
   const title =
-    $('meta[property="og:title"]').attr('content')?.trim() ||
-    $('title').text().trim() ||
+    findFirst('meta[property="og:title"]', document)?.attribs.content?.trim() ||
+    (titleNode && textContent(titleNode).trim()) ||
     new URL(targetUrl).hostname;
 
-  $('script, style, noscript, svg, iframe, nav, footer, header, aside').remove();
+  findAll('script, style, noscript, svg, iframe, nav, footer, header, aside', document).forEach(removeElement);
 
-  const candidates = $('main, article, [role="main"], .syllabus, .course-content, #content, body');
-  let bestEl = $('body');
+  const candidates = findAll('main, article, [role="main"], .syllabus, .course-content, #content, body', document);
+  let bestEl = findFirst('body', document);
   let bestScore = -1;
-  candidates.each((_, el) => {
-    const text = $(el).text().replace(/\s+/g, ' ').trim();
-    const pCount = $(el).find('p, li, tr, h2, h3').length;
+  for (const el of candidates) {
+    const text = textContent(el).replace(/\s+/g, ' ').trim();
+    const pCount = findAll('p, li, tr, h2, h3', el.children).length;
     const score = text.length * 0.4 + pCount * 85;
     if (score > bestScore && text.length > 120) {
       bestScore = score;
-      bestEl = $(el);
+      bestEl = el;
     }
-  });
+  }
 
+  const contents = bestEl?.children ?? [];
   const headings: string[] = [];
-  bestEl.find('h1, h2, h3, h4').each((_, el) => {
-    const t = $(el).text().replace(/\s+/g, ' ').trim();
+  findAll('h1, h2, h3, h4', contents).forEach((el) => {
+    const t = textContent(el).replace(/\s+/g, ' ').trim();
     if (t && t.length <= 160 && headings.length < 30) {
       headings.push(t);
     }
   });
 
   const links: Array<{ text: string; href: string }> = [];
-  bestEl.find('a[href]').each((_, el) => {
-    const text = $(el).text().replace(/\s+/g, ' ').trim();
-    const href = $(el).attr('href');
+  findAll('a[href]', contents).forEach((el) => {
+    const text = textContent(el).replace(/\s+/g, ' ').trim();
+    const href = el.attribs.href;
     if (text && href && !href.startsWith('#') && !href.startsWith('javascript:') && links.length < 25) {
       try {
         const url = new URL(href, targetUrl);
@@ -302,14 +317,14 @@ export function parseSyllabusHtml(html: string, targetUrl: string): ScrapedPageR
   });
 
   const blocks: string[] = [];
-  bestEl.find('h1, h2, h3, h4, p, li, pre, tr').each((_, el) => {
-    const text = $(el).text().replace(/\s+/g, ' ').trim();
+  findAll('h1, h2, h3, h4, p, li, pre, tr', contents).forEach((el) => {
+    const text = textContent(el).replace(/\s+/g, ' ').trim();
     if (text && text.length > 12) {
       blocks.push(text);
     }
   });
 
-  const extractedText = (blocks.length > 0 ? blocks.join('\n') : bestEl.text().replace(/\s+/g, ' ').trim()).slice(
+  const extractedText = (blocks.length > 0 ? blocks.join('\n') : textContent(contents).replace(/\s+/g, ' ').trim()).slice(
     0,
     14000
   );
@@ -646,15 +661,16 @@ export async function searchKeylessWebStudyResources(query: string, maxResults =
         return;
       }
       const html = (await readBoundedBody(res, 350_000)).toString('utf8');
-      const $ = cheerio.load(html);
-      $('.result').each((_, el) => {
-        if (collected.length >= maxResults) return false;
-        const linkEl = $(el).find('a.result__a').first();
-        const title = linkEl.text().replace(/\s+/g, ' ').trim();
-        const rawHref = linkEl.attr('href') || '';
+      for (const el of findAll('.result', parseHtml(html))) {
+        if (collected.length >= maxResults) break;
+        const linkEl = findFirst('a.result__a', el.children);
+        if (!linkEl) continue;
+        const title = textContent(linkEl).replace(/\s+/g, ' ').trim();
+        const rawHref = linkEl.attribs.href || '';
         const cleanUrl = decodeDuckDuckGoUrl(rawHref);
-        const snippet = $(el).find('.result__snippet').text().replace(/\s+/g, ' ').trim();
-        if (!title || !cleanUrl) return;
+        const snippetElement = findFirst('.result__snippet', el.children);
+        const snippet = snippetElement ? textContent(snippetElement).replace(/\s+/g, ' ').trim() : '';
+        if (!title || !cleanUrl) continue;
         let host = 'web';
         try {
           host = new URL(cleanUrl).hostname.replace(/^www\./, '');
@@ -670,7 +686,7 @@ export async function searchKeylessWebStudyResources(query: string, maxResults =
           summary: (snippet || `Study guide on ${host} for ${cleanQuery}.`).slice(0, 220),
           durationMinutes: type === 'video' ? 14 : 10,
         });
-      });
+      }
     })(),
     (async () => {
       const apiUrl = `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(

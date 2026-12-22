@@ -7,6 +7,7 @@ import {
   extractTopicKeywords,
   parseJinaMarkdown,
   parseSyllabusHtml,
+  searchKeylessWebStudyResources,
   type ScrapedPageResult,
 } from './scraperAndTavily';
 
@@ -96,4 +97,23 @@ test('syllabus HTML extracts headings and public web links without scripts', () 
   assert.deepEqual(result.headings, ['Week 1: Introduction']);
   assert.deepEqual(result.links, [{ text: 'Week 1 handout', href: 'https://school.example.net/outline/handouts/week1' }]);
   assert.doesNotMatch(result.extractedText, /should not appear/);
+});
+
+test('web search extracts title and snippet from DuckDuckGo result cards', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+    if (new URL(input).hostname !== 'html.duckduckgo.com') {
+      return new Response(null, { status: 503 });
+    }
+    return new Response(`<html><body>
+      <div class="result"><span>Missing result link</span></div>
+      <div class="result">
+        <a class="result__a" href="https://school.example.net/outline">Course <b>outline</b></a>
+        <p class="result__snippet">An outline for the first semester.</p>
+      </div>
+    </body></html>`);
+  });
+  const [result] = await searchKeylessWebStudyResources('course outline');
+  assert.equal(result?.title, 'Course outline');
+  assert.equal(result?.url, 'https://school.example.net/outline');
+  assert.equal(result?.summary, 'An outline for the first semester.');
 });
