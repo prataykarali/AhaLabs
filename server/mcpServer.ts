@@ -131,7 +131,7 @@ export async function handleMcpSync(req: Request, res: Response) {
     });
   }
 
-  const { studentName, roadmap, courses } = req.body as {
+  const { studentName, roadmap, courses } = (req.body ?? {}) as {
     studentName?: string;
     roadmap?: RoadmapPlan | null;
     courses?: CollegeCourse[];

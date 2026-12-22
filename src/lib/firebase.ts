@@ -3,6 +3,7 @@ import { GoogleAuthProvider, getAuth, onAuthStateChanged, signInWithPopup, signO
 import {
   Timestamp,
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocFromServer,
@@ -129,7 +130,7 @@ function sanitizeId(id: string): string {
   return cleaned || `doc_${Date.now()}`;
 }
 
-export async function ensureUserProfile(user: User, mcpTokenId: string): Promise<void> {
+export async function ensureUserProfile(user: User): Promise<void> {
   const path = `users/${user.uid}`;
   try {
     const ref = doc(db, 'users', user.uid);
@@ -143,7 +144,6 @@ export async function ensureUserProfile(user: User, mcpTokenId: string): Promise
         dailyTaskCap: 2,
         weeklyHourCap: 6,
         streakDays: 1,
-        mcpTokenId,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -152,7 +152,7 @@ export async function ensureUserProfile(user: User, mcpTokenId: string): Promise
         ref,
         {
           displayName: (user.displayName || user.email || 'Student Builder').slice(0, 120),
-          mcpTokenId,
+          mcpTokenId: deleteField(),
           updatedAt: serverTimestamp(),
         },
         { merge: true }

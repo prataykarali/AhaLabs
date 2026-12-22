@@ -46,27 +46,36 @@ import {
   searchEducationalWebImages,
   searchTavilyStudyResources,
 } from './server/scraperAndTavily';
-import { assertSafeExternalUrl, fetchSafeExternal } from './server/urlSecurity';
+import { assertSafeExternalUrl, fetchSafeExternal, readBoundedBody } from './server/urlSecurity';
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 
-// Lightweight per-IP sliding window rate limiter
+// Fixed window per client. Sweep expired entries and bound memory under load.
 function rateLimit(maxPerMinute: number) {
   const buckets = new Map<string, { count: number; resetAt: number }>();
+  let nextSweep = 0;
   return (req: Request, res: Response, next: NextFunction) => {
     const ip = req.ip || req.socket.remoteAddress || 'local';
     const now = Date.now();
-    const existing = buckets.get(ip);
-    if (!existing || now > existing.resetAt) {
-      buckets.set(ip, { count: 1, resetAt: now + 60_000 });
-      return next();
+    if (now >= nextSweep) {
+      for (const [address, bucket] of buckets) {
+        if (now >= bucket.resetAt) buckets.delete(address);
+      }
+      nextSweep = now + 60_000;
     }
-    if (existing.count >= maxPerMinute) {
+    const existing = buckets.get(ip);
+    const expired = !existing || now >= existing.resetAt;
+    if ((expired && !existing && buckets.size >= 10_000) || (!expired && existing.count >= maxPerMinute)) {
+      res.set('Retry-After', String(expired ? 60 : Math.ceil((existing.resetAt - now) / 1000)));
       return res.status(429).json({
         errorCode: 'QUOTA_EXCEEDED',
         message: 'Too many requests in a minute. Please pause briefly and try again.',
       });
+    }
+    if (expired) {
+      buckets.set(ip, { count: 1, resetAt: now + 60_000 });
+      return next();
     }
     existing.count += 1;
     next();
@@ -89,7 +98,7 @@ function sendRouteError(res: Response, err: unknown) {
     });
   }
   const message = err instanceof Error ? err.message : 'Unexpected server error.';
-  console.error('[Ahaboard Server Error]', message);
+  console.error('[Ahaboard Server Error]', err instanceof Error ? err.name : 'Unknown error');
   if (/\b503\b|high demand|overloaded|UNAVAILABLE/i.test(message)) {
     return res.status(503).json({
       errorCode: 'SERVICE_UNAVAILABLE',
@@ -98,9 +107,13 @@ function sendRouteError(res: Response, err: unknown) {
   }
   return res.status(500).json({
     errorCode: 'INTERNAL_ERROR',
-    message,
+    message: 'The request could not be completed.',
   });
 }
+
+const IMAGE_HOSTS = new Set(['wikimedia.org', 'en.wikipedia.org']);
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif']);
+const isAllowedImageUrl = ({ hostname }: URL) => IMAGE_HOSTS.has(hostname) || hostname.endsWith('.wikimedia.org');
 
 function toProxiedImageUrl(rawUrl: string): string {
   try {
@@ -271,8 +284,25 @@ NON-NEGOTIABLE WRITING & PEDAGOGY RULES (LIKE AHABOARD.AI):
 
 async function startServer() {
   const app = express();
-  app.set('trust proxy', 1);
-  app.use(express.json({ limit: '16mb' }));
+  app.disable('x-powered-by');
+  const proxyHops = process.env.TRUST_PROXY_HOPS ?? '0';
+  if (!/^[0-9]$/.test(proxyHops)) throw new Error('TRUST_PROXY_HOPS must be a digit from 0 to 9.');
+  app.set('trust proxy', Number(proxyHops));
+  app.use((_req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Referrer-Policy', 'no-referrer');
+    if (isProduction) {
+      res.set('Content-Security-Policy', "base-uri 'self'; object-src 'none'; frame-ancestors 'self'");
+      res.set('X-Frame-Options', 'SAMEORIGIN');
+    }
+    next();
+  });
+  app.use('/api', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  }, rateLimit(300));
+  app.use('/api/mcp', express.json({ limit: '256kb' }));
+  app.use('/api', express.json({ limit: '16mb' }));
 
   // 1. Health check
   app.get('/api/health', (_req, res) => {
@@ -311,28 +341,22 @@ async function startServer() {
     try {
       const rawUrl = String(req.query.url || '').trim();
       if (!rawUrl) return res.status(400).send('Missing url');
-      const parsed = await assertSafeExternalUrl(rawUrl, { allowHttp: false });
-      const allowedHosts = new Set([
-        'upload.wikimedia.org',
-        'commons.wikimedia.org',
-        'thumb.wikimedia.org',
-        'en.wikipedia.org',
-      ]);
-      if (!allowedHosts.has(parsed.hostname) && !parsed.hostname.endsWith('.wikimedia.org')) {
-        return res.status(403).send('Host not allowed for whiteboard image proxy.');
-      }
-      const upstream = await fetchSafeExternal(parsed.toString(), {
+      const parsed = await assertSafeExternalUrl(rawUrl, { allowHttp: false, skipDnsLookup: true });
+      if (!isAllowedImageUrl(parsed)) return res.status(403).send('Host not allowed for whiteboard image proxy.');
+      const upstream = await fetchSafeExternal(parsed.href, {
         headers: { 'User-Agent': 'AhaboardStudio/1.0 (educational whiteboard)' },
         signal: AbortSignal.timeout(7000),
-      });
+      }, { allowHttp: false, allowUrl: isAllowedImageUrl });
       if (!upstream.ok) {
+        await upstream.body?.cancel();
         return res.status(502).send('Upstream image unavailable');
       }
-      const contentType = upstream.headers.get('content-type') || 'image/jpeg';
-      if (!/^image\/(png|jpeg|jpg|webp|gif)/i.test(contentType)) {
+      const contentType = upstream.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() || '';
+      if (!IMAGE_TYPES.has(contentType)) {
+        await upstream.body?.cancel();
         return res.status(415).send('Unsupported image content type');
       }
-      const buf = Buffer.from(await upstream.arrayBuffer());
+      const buf = await readBoundedBody(upstream, 8 * 1024 * 1024);
       res.setHeader('Content-Type', contentType);
       res.setHeader('Cache-Control', 'public, max-age=86400');
       res.send(buf);
@@ -344,7 +368,7 @@ async function startServer() {
   // 5. Upload & OCR / PDF extraction
   app.post('/api/upload/extract', rateLimit(30), async (req, res) => {
     try {
-      const { fileName, mimeType, base64Data } = req.body as {
+      const { fileName, mimeType, base64Data } = (req.body ?? {}) as {
         fileName?: string;
         mimeType?: string;
         base64Data?: string;
@@ -1331,7 +1355,7 @@ Return JSON: { "files": [{ "path": "README.md", "language": "markdown", "content
           'Content-Type': 'application/json',
           'User-Agent': 'AhaboardStudio',
         },
-        body: JSON.stringify({ name: cleanName, description, auto_init: true, private: false }),
+        body: JSON.stringify({ name: cleanName, description, auto_init: true, private: true }),
       });
 
       if (createRes.status === 401 || createRes.status === 403) {
@@ -1516,10 +1540,10 @@ Return JSON: { "title": "...", "code": "CS 101", "topics": ["up to 8"], "traps":
     }
   });
 
-  app.post('/api/college/moodle', async (req, res) => {
-    const body = req.body as { siteUrl?: string; moodleUrl?: string; token?: string };
-    const targetSiteUrl = stripDangerousControlChars(body.siteUrl || body.moodleUrl || '').trim();
-    const token = stripDangerousControlChars(body.token || '').trim();
+  app.post('/api/college/moodle', rateLimit(25), async (req, res) => {
+    const body = (req.body ?? {}) as { siteUrl?: string; moodleUrl?: string; token?: string };
+    const targetSiteUrl = stripDangerousControlChars(typeof body.siteUrl === 'string' ? body.siteUrl : typeof body.moodleUrl === 'string' ? body.moodleUrl : '').trim();
+    const token = stripDangerousControlChars(typeof body.token === 'string' ? body.token : '').trim();
     if (!targetSiteUrl || !token) {
       return res.status(400).json({ message: 'Both Moodle URL and REST token are required.' });
     }
@@ -1528,24 +1552,25 @@ Return JSON: { "title": "...", "code": "CS 101", "topics": ["up to 8"], "traps":
       if (!urlAudit.safe) {
         return res.status(400).json({ errorCode: 'EGM_SECURITY_BLOCK', message: urlAudit.reason });
       }
-      const parsedSiteUrl = await assertSafeExternalUrl(targetSiteUrl);
+      const parsedSiteUrl = await assertSafeExternalUrl(targetSiteUrl, { allowHttp: false, skipDnsLookup: true });
       const cleanBase = parsedSiteUrl.origin;
+      const moodleOptions = { allowHttp: false, allowUrl: (url: URL) => url.origin === cleanBase };
       const infoUrl = `${cleanBase}/webservice/rest/server.php?wstoken=${encodeURIComponent(
         token
       )}&wsfunction=core_webservice_get_site_info&moodlewsrestformat=json`;
-      const infoRes = await fetchSafeExternal(infoUrl, { signal: AbortSignal.timeout(10000) });
-      const infoJson = (await infoRes.json()) as { userid?: number; exception?: string; message?: string };
+      const infoRes = await fetchSafeExternal(infoUrl, { signal: AbortSignal.timeout(10000) }, moodleOptions);
+      const infoJson = JSON.parse((await readBoundedBody(infoRes, 1024 * 1024)).toString('utf8')) as { userid?: number; exception?: string; message?: string };
       if (!infoRes.ok || infoJson.exception || !infoJson.userid) {
         return res.status(401).json({
           errorCode: 'INVALID_KEY',
-          message: infoJson.message || 'Moodle token could not be verified.',
+          message: 'Moodle token could not be verified.',
         });
       }
       const coursesUrl = `${cleanBase}/webservice/rest/server.php?wstoken=${encodeURIComponent(
         token
       )}&wsfunction=core_enrol_get_users_courses&userid=${infoJson.userid}&moodlewsrestformat=json`;
-      const coursesRes = await fetchSafeExternal(coursesUrl, { signal: AbortSignal.timeout(10000) });
-      const rawCourses = (await coursesRes.json()) as Array<{ id: number; fullname?: string; shortname?: string }>;
+      const coursesRes = await fetchSafeExternal(coursesUrl, { signal: AbortSignal.timeout(10000) }, moodleOptions);
+      const rawCourses = JSON.parse((await readBoundedBody(coursesRes, 4 * 1024 * 1024)).toString('utf8')) as Array<{ id: number; fullname?: string; shortname?: string }>;
       const courses: CollegeCourse[] = (Array.isArray(rawCourses) ? rawCourses : []).slice(0, 8).map((c) => ({
         id: `moodle_${c.id}`,
         title: c.fullname || `Course ${c.id}`,
@@ -1563,7 +1588,7 @@ Return JSON: { "title": "...", "code": "CS 101", "topics": ["up to 8"], "traps":
     }
   });
 
-  app.post('/api/college/ics', async (req, res) => {
+  app.post('/api/college/ics', rateLimit(25), async (req, res) => {
     try {
       const { icsUrl, icsText, icsContent, courseTitle = 'College Calendar Schedule', courseCode = 'CAL-ICS' } = req.body as {
         icsUrl?: string;
@@ -1581,11 +1606,16 @@ Return JSON: { "title": "...", "code": "CS 101", "topics": ["up to 8"], "traps":
         if (!urlAudit.safe) {
           return res.status(400).json({ errorCode: 'EGM_SECURITY_BLOCK', message: urlAudit.reason });
         }
-        const icsRes = await fetchSafeExternal(fetchUrl, { signal: AbortSignal.timeout(10000) });
+        const calendarUrl = await assertSafeExternalUrl(fetchUrl, { allowHttp: false, skipDnsLookup: true });
+        const icsRes = await fetchSafeExternal(calendarUrl.href, { signal: AbortSignal.timeout(10000) }, {
+          allowHttp: false,
+          allowUrl: (url) => url.origin === calendarUrl.origin,
+        });
         if (!icsRes.ok) {
+          await icsRes.body?.cancel();
           return res.status(400).json({ message: `Could not fetch ICS feed (${icsRes.status}).` });
         }
-        rawIcs = stripDangerousControlChars((await icsRes.text()).slice(0, 2 * 1024 * 1024));
+        rawIcs = stripDangerousControlChars((await readBoundedBody(icsRes, 2 * 1024 * 1024)).toString('utf8'));
       }
       if (!rawIcs.includes('VEVENT')) {
         return res.status(400).json({ message: 'No calendar VEVENT entries found in ICS feed.' });
@@ -1605,7 +1635,6 @@ Return JSON: { "title": "...", "code": "CS 101", "topics": ["up to 8"], "traps":
         title: stripDangerousControlChars(courseTitle),
         code: stripDangerousControlChars(courseCode),
         sourceType: 'ics',
-        sourceUrl: icsUrl?.trim() || undefined,
         deadlines,
         topics: deadlines.slice(0, 8).map((d) => d.title),
         traps: ['Focus cram sessions on earliest exam dates first'],
@@ -1618,9 +1647,17 @@ Return JSON: { "title": "...", "code": "CS 101", "topics": ["up to 8"], "traps":
   });
 
   // 16. MCP Server Routes
-  app.post('/api/mcp/sync', handleMcpSync);
-  app.get('/api/mcp/workspace', handleGetWorkspaceState);
-  app.post('/api/mcp', handleMcpRpc);
+  app.post('/api/mcp/sync', rateLimit(60), handleMcpSync);
+  app.get('/api/mcp/workspace', rateLimit(120), handleGetWorkspaceState);
+  app.post('/api/mcp', rateLimit(60), handleMcpRpc);
+  app.use('/api', (_req, res) => res.status(404).json({ message: 'API route not found.' }));
+  app.use('/api', (err: { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
+    if (err.status === 413) return res.status(413).json({ message: 'Request body exceeds the size limit.' });
+    if (err.status === 400 || err.status === 415) {
+      return res.status(err.status).json({ message: 'Invalid or unsupported request body.' });
+    }
+    return sendRouteError(res, err);
+  });
 
   // 17. Vite Dev Middleware / Production Static Assets
   if (!isProduction) {

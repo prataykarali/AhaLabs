@@ -28,6 +28,7 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: { sourcemap: false },
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {

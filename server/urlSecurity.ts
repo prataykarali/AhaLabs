@@ -1,5 +1,6 @@
 import dns from 'node:dns/promises';
-import net from 'node:net';
+import net, { type LookupFunction } from 'node:net';
+import { Agent } from 'undici';
 
 const BLOCKED_HOSTNAMES = new Set([
   'localhost',
@@ -30,39 +31,50 @@ const DANGEROUS_URL_EXTENSIONS = [
   '.hta',
 ];
 
-function isPrivateOrReservedIpv4(ip: string): boolean {
-  const parts = ip.split('.').map(Number);
-  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
-    return true;
-  }
-  const [a, b] = parts;
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a >= 224) return true;
-  return false;
+const reservedIpv4 = new net.BlockList();
+for (const [prefix, bits] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
+  ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24],
+  ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16],
+  ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24],
+  ['224.0.0.0', 3],
+] as const) {
+  reservedIpv4.addSubnet(prefix, bits);
 }
-
-function isPrivateOrReservedIpv6(ip: string): boolean {
-  const clean = ip.toLowerCase().split('%')[0];
-  if (clean === '::' || clean === '::1') return true;
-  if (clean.startsWith('fe80:') || clean.startsWith('fc') || clean.startsWith('fd')) return true;
-  if (clean.startsWith('::ffff:')) {
-    const v4Part = clean.slice('::ffff:'.length);
-    if (net.isIPv4(v4Part)) {
-      return isPrivateOrReservedIpv4(v4Part);
-    }
-  }
-  return false;
+const globalIpv6 = new net.BlockList();
+globalIpv6.addSubnet('2000::', 3, 'ipv6');
+const reservedIpv6 = new net.BlockList();
+for (const [prefix, bits] of [
+  ['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20],
+] as const) {
+  reservedIpv6.addSubnet(prefix, bits, 'ipv6');
 }
 
 export function isPrivateOrReservedIp(ip: string): boolean {
-  if (net.isIPv4(ip)) return isPrivateOrReservedIpv4(ip);
-  if (net.isIPv6(ip)) return isPrivateOrReservedIpv6(ip);
+  if (net.isIPv4(ip)) return reservedIpv4.check(ip);
+  if (net.isIPv6(ip)) return !globalIpv6.check(ip, 'ipv6') || reservedIpv6.check(ip, 'ipv6');
   return true;
 }
+
+async function lookupPublicDns(hostname: string): Promise<Array<{ address: string; family: number }>> {
+  const records = await dns.lookup(hostname, { all: true });
+  if (records.length === 0 || records.some(({ address }) => isPrivateOrReservedIp(address))) {
+    throw new Error('External hostname has no usable public DNS records.');
+  }
+  return records;
+}
+
+// Apply the policy to the addresses the connection actually uses.
+const lookup: LookupFunction = (hostname, options, callback) => {
+  void lookupPublicDns(hostname).then((records) => {
+    const usable = options.family ? records.filter(({ family }) => family === options.family) : records;
+    if (usable.length === 0) return callback(new Error('No public address in the requested family.'), '', 0);
+    if (options.all) return callback(null, usable);
+    const { address, family } = usable[0];
+    callback(null, address, family);
+  }, (error: NodeJS.ErrnoException) => callback(error, '', 0));
+};
+const externalDispatcher = new Agent({ connect: { lookup }, connections: 4 });
 
 export interface AssertExternalUrlOptions {
   allowHttp?: boolean;
@@ -135,57 +147,70 @@ export async function assertSafeExternalUrl(
     throw new Error(`Single-label hostname "${hostname}" is not permitted for external fetches.`);
   }
 
-  if (!options.skipDnsLookup) {
-    let records: Array<{ address: string }>;
-    try {
-      records = await dns.lookup(hostname, { all: true });
-    } catch {
-      throw new Error(`Could not resolve public DNS for "${hostname}".`);
-    }
-    if (!records || records.length === 0) {
-      throw new Error(`No DNS records found for "${hostname}".`);
-    }
-    for (const record of records) {
-      if (isPrivateOrReservedIp(record.address)) {
-        throw new Error(`Hostname "${hostname}" resolved to restricted IP "${record.address}".`);
-      }
-    }
-  }
+  if (!options.skipDnsLookup) await lookupPublicDns(parsed.hostname);
 
   return parsed;
+}
+
+interface ExternalFetchOptions {
+  allowHttp?: boolean;
+  maxRedirects?: number;
+  allowUrl?: (url: URL) => boolean;
 }
 
 export async function fetchSafeExternal(
   rawUrl: string,
   init: RequestInit = {},
-  options: AssertExternalUrlOptions & { maxRedirects?: number } = {}
+  options: ExternalFetchOptions = {}
 ): Promise<Response> {
   const maxRedirects = options.maxRedirects ?? 3;
-  let currentUrl = (await assertSafeExternalUrl(rawUrl, options)).toString();
+  // DNS is checked by the dispatcher, including on new sockets to a previously seen host.
+  const parse = async (raw: string) => {
+    const url = await assertSafeExternalUrl(raw, { allowHttp: options.allowHttp, skipDnsLookup: true });
+    if (options.allowUrl && !options.allowUrl(url)) throw new Error('External URL is outside the allowed destination.');
+    return url;
+  };
+  let currentUrl = await parse(rawUrl);
+  const request: RequestInit & { dispatcher: Agent } = { ...init, dispatcher: externalDispatcher, redirect: 'manual' };
 
-  for (let hop = 0; hop <= maxRedirects; hop++) {
-    const res = await fetch(currentUrl, {
-      ...init,
-      redirect: 'manual',
-    });
+  for (let hop = 0; ; hop++) {
+    const res = await fetch(currentUrl, request);
+    const location = res.headers.get('location');
+    if (![301, 302, 303, 307, 308].includes(res.status) || !location) return res;
 
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get('location');
-      if (!location) {
-        return res;
+    await res.body?.cancel();
+    if (hop >= maxRedirects) throw new Error('Too many redirects from external URL.');
+    const nextUrl = await parse(new URL(location, currentUrl).href);
+    if (nextUrl.origin !== currentUrl.origin) {
+      const headers = new Headers(request.headers);
+      if (request.body != null || headers.has('authorization') || headers.has('cookie') || headers.has('proxy-authorization')) {
+        throw new Error('Credentialed external requests cannot follow cross-origin redirects.');
       }
-      if (hop === maxRedirects) {
-        throw new Error('Too many redirects from external URL.');
-      }
-      const nextUrl = new URL(location, currentUrl).toString();
-      currentUrl = (await assertSafeExternalUrl(nextUrl, options)).toString();
-      continue;
     }
-
-    return res;
+    currentUrl = nextUrl;
   }
+}
 
-  throw new Error('External redirect limit reached.');
+export async function readBoundedBody(response: Response, maxBytes: number): Promise<Buffer> {
+  const reader = response.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    if (Number(response.headers.get('content-length')) > maxBytes) {
+      throw new Error('External response exceeds size limit.');
+    }
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return Buffer.concat(chunks, size);
+      size += value.byteLength;
+      if (size > maxBytes) throw new Error('External response exceeds size limit.');
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel();
+    reader.releaseLock();
+  }
 }
 
 export function sanitizeRelativeRepoPath(rawPath: string): string {

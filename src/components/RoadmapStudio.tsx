@@ -76,7 +76,6 @@ interface CopilotMessage {
 interface RoadmapStudioProps {
   roadmap: RoadmapPlan | null;
   studentName: string;
-  mcpToken: string;
   byok: ByokKeys;
   initialSubTab?: 'roadmap' | 'vscode';
   isGeneratingPlan: boolean;
@@ -90,7 +89,6 @@ interface RoadmapStudioProps {
 export function RoadmapStudio({
   roadmap,
   studentName,
-  mcpToken,
   byok,
   initialSubTab = 'roadmap',
   isGeneratingPlan,
@@ -378,8 +376,8 @@ export function RoadmapStudio({
         zip.file(sanitizeRelativeFilePath(f.path), f.content);
       }
       const origin = window.location.origin;
-      zip.file('.vscode/mcp.json', buildVsCodeMcpConfig(origin, mcpToken));
-      zip.file('ahaboard-mcp-bridge.mjs', buildLocalMcpBridgeScript(origin, mcpToken));
+      zip.file('.vscode/mcp.json', buildVsCodeMcpConfig(origin));
+      zip.file('ahaboard-mcp-bridge.mjs', buildLocalMcpBridgeScript(origin));
       const blob = await zip.generateAsync({ type: 'blob' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1062,7 +1060,7 @@ export function RoadmapStudio({
                       </span>
                       <h2 className="font-display text-2xl font-semibold pt-1">VS Code MCP &amp; Starter Repository</h2>
                       <p className="text-xs text-[var(--nw-editorial-muted)]">
-                        Download the runnable starter kit pre-wired with `.vscode/mcp.json`, or export directly to GitHub.
+                        Download the runnable starter kit pre-wired with `.vscode/mcp.json`, or export to a new private GitHub repository. Copy your MCP token from settings when prompted by VS Code.
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -1082,7 +1080,7 @@ export function RoadmapStudio({
                         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg nw-outline-btn text-xs font-medium"
                       >
                         <Github className="w-3.5 h-3.5" />
-                        {githubPushBusy ? 'Pushing…' : 'Push to GitHub'}
+                        {githubPushBusy ? 'Pushing…' : 'Create private GitHub repo'}
                         <ArrowUpRight className="w-3 h-3 text-[var(--nw-editorial-muted)]" />
                       </button>
                     </div>
@@ -1090,7 +1088,7 @@ export function RoadmapStudio({
 
                   {githubRepoUrl && (
                     <p className="text-xs text-emerald-400">
-                      Repository created:{' '}
+                      Private repository created:{' '}
                       <a href={toSafeHttpUrl(githubRepoUrl)} target="_blank" rel="noopener noreferrer" className="underline">
                         {githubRepoUrl}
                       </a>
@@ -1106,7 +1104,7 @@ export function RoadmapStudio({
                         </span>
                         <button
                           type="button"
-                          onClick={() => void copyText('mcp', buildVsCodeMcpConfig(window.location.origin, mcpToken))}
+                          onClick={() => void copyText('mcp', buildVsCodeMcpConfig(window.location.origin))}
                           className="inline-flex items-center gap-1 text-[var(--nw-editorial-muted)] hover:text-[var(--nw-editorial-ink)]"
                         >
                           <Copy className="w-3 h-3" />
@@ -1114,7 +1112,7 @@ export function RoadmapStudio({
                         </button>
                       </div>
                       <pre className="rounded-xl bg-[var(--nw-code-bg)] border border-[var(--nw-hairline)] p-4 text-xs font-mono-tabular text-[#E5E0D8] overflow-x-auto">
-                        {buildVsCodeMcpConfig(window.location.origin, mcpToken)}
+                        {buildVsCodeMcpConfig(window.location.origin)}
                       </pre>
                     </div>
 
@@ -1124,7 +1122,7 @@ export function RoadmapStudio({
                         <button
                           type="button"
                           onClick={() =>
-                            void copyText('bridge', buildLocalMcpBridgeScript(window.location.origin, mcpToken))
+                            void copyText('bridge', buildLocalMcpBridgeScript(window.location.origin))
                           }
                           className="inline-flex items-center gap-1 text-[var(--nw-editorial-muted)] hover:text-[var(--nw-editorial-ink)]"
                         >
@@ -1133,7 +1131,7 @@ export function RoadmapStudio({
                         </button>
                       </div>
                       <pre className="rounded-xl bg-[var(--nw-code-bg)] border border-[var(--nw-hairline)] p-4 text-xs font-mono-tabular text-[#E5E0D8] overflow-x-auto max-h-[240px]">
-                        {buildLocalMcpBridgeScript(window.location.origin, mcpToken)}
+                        {buildLocalMcpBridgeScript(window.location.origin)}
                       </pre>
                     </div>
                   </div>

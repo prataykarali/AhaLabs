@@ -644,16 +644,22 @@ export function parseIcsDeadlines(icsText: string, referenceDate: Date = new Dat
   return deadlines.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 }
 
-export function buildVsCodeMcpConfig(serverOrigin: string, token: string): string {
+export function buildVsCodeMcpConfig(serverOrigin: string): string {
   const cleanOrigin = serverOrigin.replace(/\/$/, '');
   return JSON.stringify(
     {
+      inputs: [{
+        type: 'promptString',
+        id: 'owlet-mcp-token',
+        description: 'Owlet workspace token (copy from Owlet settings)',
+        password: true,
+      }],
       servers: {
         ahaboard: {
           type: 'http',
           url: `${cleanOrigin}/api/mcp`,
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: 'Bearer ${input:owlet-mcp-token}',
           },
         },
       },
@@ -663,7 +669,7 @@ export function buildVsCodeMcpConfig(serverOrigin: string, token: string): strin
   );
 }
 
-export function buildLocalMcpBridgeScript(serverOrigin: string, token: string): string {
+export function buildLocalMcpBridgeScript(serverOrigin: string): string {
   const cleanOrigin = serverOrigin.replace(/\/$/, '');
   return `#!/usr/bin/env node
 /**
@@ -673,8 +679,12 @@ export function buildLocalMcpBridgeScript(serverOrigin: string, token: string): 
  */
 import readline from 'node:readline';
 
-const MCP_ENDPOINT = process.env.AHABOARD_MCP_URL || '${cleanOrigin}/api/mcp';
-const MCP_TOKEN = process.env.AHABOARD_MCP_TOKEN || '${token}';
+const MCP_ENDPOINT = process.env.AHABOARD_MCP_URL || ${JSON.stringify(`${cleanOrigin}/api/mcp`)};
+const MCP_TOKEN = process.env.AHABOARD_MCP_TOKEN;
+if (!MCP_TOKEN) {
+  console.error('Set AHABOARD_MCP_TOKEN to the workspace token from Owlet settings.');
+  process.exit(1);
+}
 
 const rl = readline.createInterface({ input: process.stdin, terminal: false });
 
@@ -685,6 +695,7 @@ rl.on('line', async (line) => {
     const payload = JSON.parse(trimmed);
     const res = await fetch(MCP_ENDPOINT, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         Authorization: 'Bearer ' + MCP_TOKEN,
@@ -727,13 +738,7 @@ export function sanitizeRelativeFilePath(rawPath: string): string {
 
 export function generateCryptoMcpToken(): string {
   const bytes = new Uint8Array(24);
-  if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i++) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
-  }
+  globalThis.crypto.getRandomValues(bytes);
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
   let token = 'aha_';
   for (let i = 0; i < bytes.length; i++) {

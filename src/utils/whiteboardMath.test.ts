@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { BoardStep } from '../shared/types';
 import {
+  buildLocalMcpBridgeScript,
+  buildVsCodeMcpConfig,
   BOARD_HEIGHT,
   BOARD_WIDTH,
   collectVisiblePrimitives,
@@ -268,3 +270,12 @@ test('preventColumnOverlaps separates top banners, prevents column bleed, and ex
   assert.ok(computeStepBoardHeight(resolved) > 840, 'expected dynamic board height to grow beyond 840px when needed');
 });
 
+
+test('MCP exports use a private token input and keep the token out of generated files', () => {
+  const origin = 'https://owlet.example.net';
+  const config = JSON.parse(buildVsCodeMcpConfig(origin));
+  assert.equal(config.servers.ahaboard.url, origin + '/api/mcp');
+  assert.equal(config.servers.ahaboard.headers.Authorization, 'Bearer ${input:owlet-mcp-token}');
+  assert.equal(config.inputs[0].password, true);
+  assert.match(buildLocalMcpBridgeScript(origin), /const MCP_TOKEN = process\.env\.AHABOARD_MCP_TOKEN;/);
+});

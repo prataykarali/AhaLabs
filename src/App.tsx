@@ -202,7 +202,7 @@ export default function App() {
       emitMascotReaction('Signed In', `Welcome back, ${nextUser.displayName?.split(' ')[0] || 'Student'}! Cloud Sync active.`, 'celebrate');
       void verifyServerAuthSession();
       try {
-        await ensureUserProfile(nextUser, mcpToken);
+        await ensureUserProfile(nextUser);
         const [cloudBoards, cloudPads, cloudCourses, cloudRoadmaps] = await Promise.all([
           loadBoardsFromCloud(nextUser),
           loadScratchpadsFromCloud(nextUser),
@@ -227,7 +227,7 @@ export default function App() {
       }
     });
     return unsub;
-  }, [mcpToken, emitMascotReaction, verifyServerAuthSession]);
+  }, [emitMascotReaction, verifyServerAuthSession]);
 
   const navigate = (nextView: AppView) => {
     const apply = () => {
@@ -626,7 +626,6 @@ export default function App() {
             key={view}
             roadmap={roadmap}
             studentName={user?.displayName || 'Student Builder'}
-            mcpToken={mcpToken}
             byok={byok}
             initialSubTab={view === 'vscode' ? 'vscode' : 'roadmap'}
             isGeneratingPlan={isGeneratingRoadmap}

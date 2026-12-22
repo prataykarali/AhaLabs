@@ -3,7 +3,7 @@ import type { StudyResource } from '../src/shared/types';
 import { auditUrlWithGoldfish, isolateUntrustedData } from './egmSecurityGuard';
 import { extractUrlWithGemini, isGeminiConfigured, searchLiveWebWithGemini } from './geminiClient';
 import { ApiQuotaError, callNvidiaChat, extractJsonFromText, type NvidiaRequestContext } from './nvidiaClient';
-import { assertSafeExternalUrl, fetchSafeExternal } from './urlSecurity';
+import { assertSafeExternalUrl, fetchSafeExternal, readBoundedBody } from './urlSecurity';
 
 export interface ScrapedPageResult {
   url: string;
@@ -195,7 +195,7 @@ export async function adaptiveScrapeUrl(targetUrl: string): Promise<ScrapedPageR
       signal: AbortSignal.timeout(7000),
     });
     if (jinaRes.ok) {
-      const md = (await jinaRes.text()).slice(0, MAX_SCRAPE_HTML_BYTES);
+      const md = (await readBoundedBody(jinaRes, MAX_SCRAPE_HTML_BYTES)).toString('utf8');
       const parsed = parseJinaMarkdown(md, safeTarget);
       if (parsed.extractedText.length >= 160) {
         return {
@@ -207,6 +207,8 @@ export async function adaptiveScrapeUrl(targetUrl: string): Promise<ScrapedPageR
           engine: 'jina-reader-markdown',
         };
       }
+    } else {
+      await jinaRes.body?.cancel();
     }
   } catch {
     // Fall through cleanly to Tier 2 built-in Adaptive DOM
@@ -225,7 +227,9 @@ export async function adaptiveScrapeUrl(targetUrl: string): Promise<ScrapedPageR
     });
 
     if (res.ok) {
-      html = (await res.text()).slice(0, MAX_SCRAPE_HTML_BYTES);
+      html = (await readBoundedBody(res, MAX_SCRAPE_HTML_BYTES)).toString('utf8');
+    } else {
+      await res.body?.cancel();
     }
   } catch {
     html = '';
@@ -248,11 +252,15 @@ export async function adaptiveScrapeUrl(targetUrl: string): Promise<ScrapedPageR
     throw new Error(`Could not read webpage at ${parsedUrl.hostname}.`);
   }
 
+  return parseSyllabusHtml(html, targetUrl);
+}
+
+export function parseSyllabusHtml(html: string, targetUrl: string): ScrapedPageResult {
   const $ = cheerio.load(html);
   const title =
     $('meta[property="og:title"]').attr('content')?.trim() ||
     $('title').text().trim() ||
-    parsedUrl.hostname;
+    new URL(targetUrl).hostname;
 
   $('script, style, noscript, svg, iframe, nav, footer, header, aside').remove();
 
@@ -283,7 +291,10 @@ export async function adaptiveScrapeUrl(targetUrl: string): Promise<ScrapedPageR
     const href = $(el).attr('href');
     if (text && href && !href.startsWith('#') && !href.startsWith('javascript:') && links.length < 25) {
       try {
-        links.push({ text: text.slice(0, 100), href: new URL(href, targetUrl).toString() });
+        const url = new URL(href, targetUrl);
+        if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) {
+          links.push({ text: text.slice(0, 100), href: url.href });
+        }
       } catch {
         // Ignore malformed relative href
       }
@@ -630,8 +641,11 @@ export async function searchKeylessWebStudyResources(query: string, maxResults =
         },
         signal: AbortSignal.timeout(3200),
       });
-      if (!res.ok) return;
-      const html = (await res.text()).slice(0, 350_000);
+      if (!res.ok) {
+        await res.body?.cancel();
+        return;
+      }
+      const html = (await readBoundedBody(res, 350_000)).toString('utf8');
       const $ = cheerio.load(html);
       $('.result').each((_, el) => {
         if (collected.length >= maxResults) return false;

@@ -86,7 +86,7 @@ export function clearStoredByokKeys(): void {
 }
 
 export async function apiGetJson<T>(url: string, extraHeaders: Record<string, string> = {}): Promise<T> {
-  const idToken = await getCurrentIdToken();
+  const idToken = extraHeaders.Authorization ? null : await getCurrentIdToken();
   const headers: Record<string, string> = { ...extraHeaders };
   if (idToken) {
     headers['x-firebase-id-token'] = idToken;
@@ -113,7 +113,7 @@ export async function apiPostJson<T>(
   byok: ByokKeys,
   extraHeaders: Record<string, string> = {}
 ): Promise<T> {
-  const idToken = await getCurrentIdToken();
+  const idToken = extraHeaders.Authorization ? null : await getCurrentIdToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...extraHeaders,

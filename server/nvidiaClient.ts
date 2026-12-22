@@ -1,4 +1,4 @@
-import { assertSafeExternalUrl } from './urlSecurity';
+import { assertSafeExternalUrl, fetchSafeExternal, readBoundedBody } from './urlSecurity';
 
 export class ApiQuotaError extends Error {
   errorCode: 'QUOTA_EXCEEDED' | 'INVALID_KEY' | 'MISSING_KEY' | 'UPSTREAM_ERROR';
@@ -66,21 +66,18 @@ const MODEL_PRIORITY: Record<NvidiaRole, ModelCandidate[]> = {
   ],
 };
 
-let cachedLiveModels: { fetchedAt: number; ids: string[] } | null = null;
-
 async function fetchLiveCatalogFallbacks(baseUrl: string, apiKey: string, role: NvidiaRole): Promise<ModelCandidate[]> {
-  if (cachedLiveModels && Date.now() - cachedLiveModels.fetchedAt < 10 * 60_000) {
-    return rankCatalogModels(cachedLiveModels.ids, role);
-  }
   try {
-    const res = await fetch(`${baseUrl}/models`, {
+    const res = await fetchSafeExternal(`${baseUrl}/models`, {
       headers: { Authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(3500),
-    });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { data?: Array<{ id?: string; model_type?: string }> };
-    const ids = (data.data ?? []).map((m) => m.id).filter((id): id is string => Boolean(id));
-    cachedLiveModels = { fetchedAt: Date.now(), ids };
+    }, { allowHttp: false, maxRedirects: 0 });
+    if (!res.ok) {
+      await res.body?.cancel();
+      return [];
+    }
+    const data = JSON.parse((await readBoundedBody(res, 1024 * 1024)).toString('utf8')) as { data?: Array<{ id?: string }> };
+    const ids = (data.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === 'string');
     return rankCatalogModels(ids, role);
   } catch {
     return [];
@@ -128,7 +125,19 @@ export function resolveNvidiaCredentials(ctx?: NvidiaRequestContext): {
   }
 
   const apiKey = userKey || hostKey || '';
-  const baseUrl = (customBaseUrl || DEFAULT_NVIDIA_BASE_URL).replace(/\/$/, '');
+  let baseUrl = DEFAULT_NVIDIA_BASE_URL;
+  if (customBaseUrl) {
+    let parsed: URL;
+    try {
+      parsed = new URL(customBaseUrl);
+    } catch {
+      throw new ApiQuotaError('Invalid custom NVIDIA API URL.', 'INVALID_KEY', 'nvidia', 400);
+    }
+    if (parsed.search || parsed.hash) {
+      throw new ApiQuotaError('Custom NVIDIA API URL cannot include a query or fragment.', 'INVALID_KEY', 'nvidia', 400);
+    }
+    baseUrl = parsed.href.replace(/\/$/, '');
+  }
 
   if (!apiKey) {
     throw new ApiQuotaError(
@@ -233,9 +242,8 @@ async function singleCompletionAttempt(params: {
   extraBody?: Record<string, unknown>;
   timeoutMs: number;
 }): Promise<Response> {
-  return fetch(`${params.baseUrl}/chat/completions`, {
+  return fetchSafeExternal(`${params.baseUrl}/chat/completions`, {
     method: 'POST',
-    redirect: 'manual',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${params.apiKey}`,
@@ -249,7 +257,7 @@ async function singleCompletionAttempt(params: {
       ...(params.useJsonMode ? { response_format: { type: 'json_object' } } : {}),
       ...(params.extraBody ?? {}),
     }),
-  });
+  }, { allowHttp: false, maxRedirects: 0 });
 }
 
 export async function callNvidiaChat(options: {
@@ -263,7 +271,7 @@ export async function callNvidiaChat(options: {
 }): Promise<{ content: string; modelUsed: string; usedByok: boolean }> {
   const { apiKey, baseUrl, usedByok } = resolveNvidiaCredentials(options.ctx);
   if (baseUrl !== DEFAULT_NVIDIA_BASE_URL) {
-    await assertSafeExternalUrl(baseUrl, { allowHttp: false });
+    await assertSafeExternalUrl(baseUrl, { allowHttp: false, skipDnsLookup: true });
   }
 
   const baseCandidates = [...MODEL_PRIORITY[options.role]];
@@ -303,6 +311,7 @@ export async function callNvidiaChat(options: {
         if (response.status === 400 && (wantJsonMode || candidate.extraBody)) {
           const leftMs = totalDeadlineMs - (Date.now() - startedAt);
           if (leftMs >= 1500) {
+            await response.body?.cancel();
             response = await singleCompletionAttempt({
               baseUrl,
               apiKey,
@@ -317,6 +326,7 @@ export async function callNvidiaChat(options: {
         }
 
         if (response.status === 429) {
+          await response.body?.cancel();
           throw new ApiQuotaError(
             'NVIDIA API rate limit or free credits reached. Enter your own NVIDIA NIM key to continue seamlessly.',
             'QUOTA_EXCEEDED',
@@ -325,6 +335,7 @@ export async function callNvidiaChat(options: {
           );
         }
         if (response.status === 402) {
+          await response.body?.cancel();
           throw new ApiQuotaError(
             'NVIDIA API quota exhausted. Enter your own NVIDIA NIM key to continue seamlessly.',
             'QUOTA_EXCEEDED',
@@ -333,6 +344,7 @@ export async function callNvidiaChat(options: {
           );
         }
         if (response.status === 401 || response.status === 403) {
+          await response.body?.cancel();
           throw new ApiQuotaError(
             'NVIDIA API key was rejected or expired. Please enter a valid NVIDIA NIM key.',
             'INVALID_KEY',
@@ -341,21 +353,21 @@ export async function callNvidiaChat(options: {
           );
         }
         if (!response.ok) {
-          const errText = await response.text().catch(() => '');
+          await response.body?.cancel();
           attemptTrace.push(`${candidate.id}:HTTP_${response.status}(${Date.now() - attemptStart}ms)`);
           if (response.status === 404 || response.status === 400 || response.status === 410 || response.status === 422) {
-            lastError = new Error(`Model ${candidate.id} unavailable (${response.status}): ${errText.slice(0, 120)}`);
+            lastError = new Error(`Model ${candidate.id} unavailable (${response.status})`);
             continue;
           }
           throw new ApiQuotaError(
-            `NVIDIA NIM error (${response.status}): ${errText.slice(0, 180)}`,
+            `NVIDIA NIM error (${response.status})`,
             'UPSTREAM_ERROR',
             'nvidia',
             response.status
           );
         }
 
-        const data = (await response.json()) as {
+        const data = JSON.parse((await readBoundedBody(response, 4 * 1024 * 1024)).toString('utf8')) as {
           choices?: Array<{ message?: { content?: string; reasoning_content?: string } }>;
         };
         const msg = data.choices?.[0]?.message;

@@ -6,6 +6,7 @@ import {
   extractSyllabusHeuristic,
   extractTopicKeywords,
   parseJinaMarkdown,
+  parseSyllabusHtml,
   type ScrapedPageResult,
 } from './scraperAndTavily';
 
@@ -79,4 +80,20 @@ test('extractSyllabusHeuristic parses course code, topics, deadlines, and traps 
   assert.ok(result.traps.some((t) => t.toLowerCase().includes('midterm')));
   assert.equal(result.deadlines[0]?.dueDate, '2026-10-18');
   assert.equal(result.deadlines[0]?.kind, 'exam');
+});
+
+test('syllabus HTML extracts headings and public web links without scripts', () => {
+  const html = `<!doctype html><title>Course Outline</title><body>
+    <main class="course-content">
+      <h2>Week 1: Introduction</h2>
+      <p>Our first lecture and laboratory explore data structures, iteration, and introductory examples.</p>
+      <a href="handouts/week1">Week 1 handout</a>
+      <a href="mailto:teacher@example.net">Share</a>
+      <script>const excluded = 'should not appear';</script>
+    </main></body>`;
+  const result = parseSyllabusHtml(html, 'https://school.example.net/outline/');
+  assert.equal(result.title, 'Course Outline');
+  assert.deepEqual(result.headings, ['Week 1: Introduction']);
+  assert.deepEqual(result.links, [{ text: 'Week 1 handout', href: 'https://school.example.net/outline/handouts/week1' }]);
+  assert.doesNotMatch(result.extractedText, /should not appear/);
 });
