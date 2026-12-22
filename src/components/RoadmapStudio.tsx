@@ -28,6 +28,7 @@ import {
   PanelRightClose,
   Play,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -64,9 +65,26 @@ import {
   sanitizeRelativeFilePath,
   toSafeHttpUrl,
 } from '../utils/whiteboardMath';
+import { AppleScrollyCanvas, type ScrollyBeatChapter } from './AppleScrollyCanvas';
 import { PreppingScreen } from './PreppingScreen';
 import { RoadmapCreatorModal } from './RoadmapCreatorModal';
 import { RoadmapSplitBuilder } from './RoadmapSplitBuilder';
+
+const ROADMAP_CATALOG_CHAPTERS: ScrollyBeatChapter[] = [
+  { id: 'catalog-hero', label: '01 · Overview', targetPercent: 0 },
+  { id: 'catalog-tracks', label: '02 · Tracks', targetPercent: 0.65 },
+];
+
+const ROADMAP_WORKSPACE_CHAPTERS: ScrollyBeatChapter[] = [
+  { id: 'ws-spotlight', label: '01 · Next Step', targetPercent: 0 },
+  { id: 'ws-milestones', label: '02 · Milestones', targetPercent: 0.5 },
+  { id: 'ws-details', label: '03 · Build', targetPercent: 0.92 },
+];
+
+const VSCODE_CHAPTERS: ScrollyBeatChapter[] = [
+  { id: 'vs-bridge', label: '01 · Bridge', targetPercent: 0 },
+  { id: 'vs-config', label: '02 · Config', targetPercent: 0.72 },
+];
 
 interface CopilotMessage {
   id: string;
@@ -157,6 +175,8 @@ export function RoadmapStudio({
   const [githubPushBusy, setGithubPushBusy] = useState(false);
   const [githubRepoUrl, setGithubRepoUrl] = useState<string | null>(null);
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
+  const [mcpSyncBusy, setMcpSyncBusy] = useState(false);
+  const [mcpSyncStatus, setMcpSyncStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Assistant state
   const [copilotMode, setCopilotMode] = useState<'ask' | 'quiz' | 'coach'>('ask');
@@ -320,7 +340,7 @@ export function RoadmapStudio({
         onMascotReact('Track Ready', `Built "${res.roadmap.title}" in Owlet Roadmaps.`, 'celebrate');
       } catch (err) {
         if (token !== genTokenRef.current) return;
-        if (err instanceof ClientApiError && err.isByokRecoverable) {
+        if (err instanceof ClientApiError && (err.isAuthRequired || err.isByokRecoverable)) {
           onByokNeeded(err, () => void run(), err.provider === 'host' ? 'nvidia' : err.provider || 'nvidia');
         } else {
           setErrorMsg(err instanceof Error ? err.message : 'Failed to generate roadmap.');
@@ -463,7 +483,7 @@ export function RoadmapStudio({
       URL.revokeObjectURL(url);
       setSavedNotice('Starter ZIP downloaded with VS Code MCP config.');
     } catch (err) {
-      if (err instanceof ClientApiError && err.isByokRecoverable) {
+      if (err instanceof ClientApiError && (err.isAuthRequired || err.isByokRecoverable)) {
         onByokNeeded(err, () => void handleDownloadStarterZip());
       } else {
         setErrorMsg(err instanceof Error ? err.message : 'Unable to package starter kit.');
@@ -497,7 +517,7 @@ export function RoadmapStudio({
       setSavedNotice('Exported starter repository to GitHub.');
       onMascotReact('Pushed to GitHub', `Created repository ${createdUrl}`, 'celebrate');
     } catch (err) {
-      if (err instanceof ClientApiError && err.isByokRecoverable) {
+      if (err instanceof ClientApiError && (err.isAuthRequired || err.isByokRecoverable)) {
         onByokNeeded(err, () => void handlePushToGithub(), 'github');
       } else {
         setErrorMsg(err instanceof Error ? err.message : 'GitHub export failed.');
@@ -515,6 +535,34 @@ export function RoadmapStudio({
       window.setTimeout(() => setCopiedLabel(null), 1600);
     } catch {
       // Ignore
+    }
+  };
+
+  const handleSyncMcpNow = async () => {
+    if (mcpSyncBusy) return;
+    setMcpSyncBusy(true);
+    setMcpSyncStatus(null);
+    try {
+      const res = await apiPostJson<{ ok?: boolean }>(
+        '/api/mcp/sync',
+        { roadmap: activeRoadmap },
+        byok,
+        { Authorization: `Bearer ${mcpToken}` }
+      );
+      setMcpSyncStatus({
+        ok: true,
+        text: res.ok
+          ? `Synced “${activeRoadmap.title}” to MCP server for VS Code.`
+          : 'Workspace payload accepted by MCP server.',
+      });
+      onMascotReact('MCP Synced', 'Active roadmap synced to VS Code MCP endpoint.', 'celebrate');
+    } catch (err) {
+      setMcpSyncStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to sync with MCP endpoint right now.',
+      });
+    } finally {
+      setMcpSyncBusy(false);
     }
   };
 
@@ -733,6 +781,11 @@ export function RoadmapStudio({
         : 'Saved locally';
 
     return (
+      <AppleScrollyCanvas
+        frameSet="roadmaps"
+        scrimVariant="workspace"
+        chapters={initialSubTab === 'vscode' || studioTab === 'vscode' ? VSCODE_CHAPTERS : ROADMAP_WORKSPACE_CHAPTERS}
+      >
       <div
         data-testid="nextwork-split-workspace"
         className="nw-shell min-h-[calc(100dvh-4rem)] flex flex-col lg:flex-row"
@@ -750,9 +803,9 @@ export function RoadmapStudio({
         )}
 
         {/* Primary Workspace Content */}
-        <div className="flex-1 min-w-0 bg-[var(--nw-canvas-bg)] flex flex-col xl:flex-row">
+        <div className="flex-1 min-w-0 flex flex-col xl:flex-row">
           <div className="flex-1 min-w-0 px-4 sm:px-8 lg:px-10 pt-5 pb-28 lg:pb-12">
-            <div className="max-w-[820px] mx-auto space-y-6">
+            <div className="max-w-[820px] mx-auto space-y-6 rounded-3xl p-4 sm:p-6 bg-[var(--card-bg)] backdrop-blur-md border border-[var(--border-subtle)] shadow-lg">
               {/* Top Workspace Control Bar (single clean surface) */}
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--nw-hairline)]">
                 <div className="flex items-center gap-2 min-w-0">
@@ -1312,39 +1365,101 @@ export function RoadmapStudio({
                   {/* VS CODE MCP TAB */}
                   {studioTab === 'vscode' && selectedProject && (
                     <div className="pt-2 space-y-6">
-                      <div className="flex flex-wrap items-start justify-between gap-4">
-                        <div className="space-y-1">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--nw-hairline-strong)] text-[11px] font-medium text-[var(--nw-editorial-muted)]">
-                            <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent-emerald)]" />
-                            Path &amp; Secret Checks Active
-                          </span>
-                          <h2 className="font-display text-2xl font-semibold pt-1">VS Code MCP &amp; Starter Kit</h2>
-                          <p className="text-xs sm:text-sm text-[var(--nw-editorial-muted)]">
-                            Download a starter ZIP pre-configured with <code>.vscode/mcp.json</code>, or export it to GitHub.
+                      {/* Dedicated VS Code & MCP Bridge Banner */}
+                      <div className="relative rounded-2xl overflow-hidden border border-[var(--border-strong)] shadow-md">
+                        <img
+                          src="/src/assets/images/vscode_pixar_bridge_1797347790055.jpg"
+                          alt="Owlet Studio VS Code and MCP Bridge"
+                          className="w-full h-44 sm:h-52 object-cover object-center"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#151318]/92 via-[#151318]/50 to-transparent flex flex-col justify-end p-5 text-[#faf5ec]">
+                          <div className="flex flex-wrap items-center gap-2 mb-2">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/55 border border-white/20 text-[11px] font-semibold backdrop-blur-sm">
+                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                              Path &amp; Secret Checks Active
+                            </span>
+                            <span className="px-2.5 py-1 rounded-md bg-amber-400/20 border border-amber-300/40 text-[11px] font-semibold text-amber-200 backdrop-blur-sm">
+                              Owlet VS Code MCP Bridge
+                            </span>
+                          </div>
+                          <h2 className="font-display text-2xl sm:text-3xl font-semibold leading-tight">
+                            Connect VS Code to your roadmap
+                          </h2>
+                          <p className="text-xs sm:text-sm text-[#e5ded2] mt-1 max-w-xl">
+                            Download a runnable starter kit pre-wired with <code>.vscode/mcp.json</code>, sync active milestones live, or export to GitHub.
                           </p>
                         </div>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void handleDownloadStarterZip()}
-                            disabled={scaffoldBusy}
-                            className="inline-flex items-center gap-1.5 px-4 min-h-[44px] rounded-xl bg-[var(--nw-pill-active-bg)] text-[var(--nw-pill-active-ink)] text-xs font-bold hover:opacity-90"
-                          >
-                            <FolderArchive className="w-3.5 h-3.5" />
-                            {scaffoldBusy ? 'Packaging…' : 'Download Starter ZIP'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handlePushToGithub()}
-                            disabled={githubPushBusy}
-                            className="inline-flex items-center gap-1.5 px-4 min-h-[44px] rounded-xl nw-outline-btn text-xs font-medium"
-                          >
-                            <Github className="w-3.5 h-3.5" />
-                            {githubPushBusy ? 'Exporting…' : 'Export to GitHub'}
-                            <ArrowUpRight className="w-3.5 h-3.5 text-[var(--nw-editorial-muted)]" />
-                          </button>
-                        </div>
                       </div>
+
+                      {/* 3-Step Visual Setup Guide */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                        {[
+                          { step: '01', title: 'Download Starter Kit', desc: 'Get project files plus pre-wired .vscode/mcp.json.' },
+                          { step: '02', title: 'Connect MCP Bridge', desc: 'Open in VS Code and start ahaboard-mcp-bridge.mjs.' },
+                          { step: '03', title: 'Sync Live Progress', desc: 'Query milestones, deadlines, and whiteboard prompts.' },
+                        ].map((item) => (
+                          <div
+                            key={item.step}
+                            className="rounded-xl border border-[var(--nw-hairline)] bg-[var(--nw-sidebar-bg)]/80 p-3.5 space-y-1"
+                          >
+                            <span className="font-mono-tabular text-[11px] font-bold text-[var(--nw-accent)]">{item.step}</span>
+                            <p className="font-semibold text-[var(--nw-editorial-ink)]">{item.title}</p>
+                            <p className="text-[11px] text-[var(--nw-editorial-muted)] leading-snug">{item.desc}</p>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadStarterZip()}
+                          disabled={scaffoldBusy}
+                          className="inline-flex items-center gap-1.5 px-4 min-h-[44px] rounded-xl bg-[var(--nw-pill-active-bg)] text-[var(--nw-pill-active-ink)] text-xs font-bold hover:opacity-90"
+                        >
+                          <FolderArchive className="w-3.5 h-3.5" />
+                          {scaffoldBusy ? 'Packaging…' : 'Download Starter ZIP'}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="vscode-sync-mcp-btn"
+                          onClick={() => void handleSyncMcpNow()}
+                          disabled={mcpSyncBusy}
+                          className="inline-flex items-center gap-1.5 px-4 min-h-[44px] rounded-xl nw-outline-btn text-xs font-semibold"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${mcpSyncBusy ? 'animate-spin' : ''}`} />
+                          {mcpSyncBusy ? 'Syncing…' : 'Sync Workspace to MCP'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handlePushToGithub()}
+                          disabled={githubPushBusy}
+                          className="inline-flex items-center gap-1.5 px-4 min-h-[44px] rounded-xl nw-outline-btn text-xs font-medium"
+                        >
+                          <Github className="w-3.5 h-3.5" />
+                          {githubPushBusy ? 'Exporting…' : 'Export to GitHub'}
+                          <ArrowUpRight className="w-3.5 h-3.5 text-[var(--nw-editorial-muted)]" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setStudioTab('learn')}
+                          className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-xl text-xs font-semibold text-[var(--nw-editorial-muted)] hover:text-[var(--nw-editorial-ink)] underline underline-offset-4"
+                        >
+                          Open Roadmap Study
+                        </button>
+                      </div>
+
+                      {mcpSyncStatus && (
+                        <p
+                          role={mcpSyncStatus.ok ? 'status' : 'alert'}
+                          className={`rounded-xl px-3.5 py-2.5 text-xs border ${
+                            mcpSyncStatus.ok
+                              ? 'border-emerald-600/35 bg-emerald-500/10 text-[var(--text-ink)]'
+                              : 'border-rose-600/45 bg-rose-500/10 text-[var(--text-ink)]'
+                          }`}
+                        >
+                          {mcpSyncStatus.text}
+                        </p>
+                      )}
 
                       {githubRepoUrl && (
                         <p className="text-xs text-[var(--accent-emerald)]">
@@ -1509,23 +1624,25 @@ export function RoadmapStudio({
           }}
         />
       </div>
+      </AppleScrollyCanvas>
     );
   }
 
-  // VIEW 3: Owlet Roadmaps Discovery Catalog (Zero clipping at 320px/390px, honest Sample labels)
+  // VIEW 3: Owlet Roadmaps Discovery Catalog (Pixar scroll world + zero clipping at 320px/390px)
   return (
+    <AppleScrollyCanvas frameSet="roadmaps" scrimVariant="workspace" chapters={ROADMAP_CATALOG_CHAPTERS}>
     <div className="nw-shell min-h-[calc(100dvh-4rem)] pb-16">
-      <div className="max-w-6xl mx-auto px-4 sm:px-8 pt-8 sm:pt-10 space-y-8">
-        <header className="space-y-4 border-b border-[var(--nw-hairline)] pb-7">
-          <div className="inline-flex px-2.5 py-1 rounded-md border border-[var(--nw-hairline-strong)] text-xs font-semibold text-[var(--nw-accent)]">
-            Owlet Roadmaps
+      <div className="max-w-6xl mx-auto px-4 sm:px-8 pt-8 sm:pt-12 space-y-8">
+        <header className="space-y-4 pb-6 hero-open-text">
+          <div className="inline-flex px-2.5 py-1 rounded-md border border-[var(--nw-hairline-strong)] bg-[var(--sheer-bg)] backdrop-blur-sm text-xs font-semibold text-[var(--nw-accent)]">
+            Owlet Roadmaps · Animated Track Studio
           </div>
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
             <div className="space-y-2 max-w-2xl">
-              <h1 className="font-display text-3xl sm:text-[42px] font-semibold tracking-tight leading-[1.08]">
+              <h1 className="font-display text-3xl sm:text-[44px] font-bold tracking-tight leading-[1.08] text-[var(--text-ink)]">
                 Plan your next project, step by step
               </h1>
-              <p className="text-sm sm:text-[15px] text-[var(--nw-editorial-muted)] leading-relaxed">
+              <p className="text-sm sm:text-[15px] text-[var(--text-ink)] opacity-90 leading-relaxed font-medium">
                 Explore a sample track without an account, or create a custom roadmap paired with Owlet Whiteboard and VS Code MCP.
               </p>
             </div>
@@ -1541,7 +1658,7 @@ export function RoadmapStudio({
                 type="button"
                 data-testid="nw-open-creator-modal"
                 onClick={() => setCreatorOpen(true)}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] rounded-xl bg-[var(--nw-pill-active-bg)] text-[var(--nw-pill-active-ink)] text-xs sm:text-sm font-bold hover:opacity-90"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] rounded-xl bg-[var(--nw-pill-active-bg)] text-[var(--nw-pill-active-ink)] text-xs sm:text-sm font-bold hover:opacity-90 shadow-md"
               >
                 <Plus className="w-4 h-4" />
                 Create Roadmap
@@ -1549,6 +1666,9 @@ export function RoadmapStudio({
             </div>
           </div>
         </header>
+
+        {/* Breathing band so the Pixar Roadmaps Treehouse scene shines through on desktop */}
+        <div className="hidden md:block min-h-[18dvh] pointer-events-none" aria-hidden="true" />
 
         {errorMsg && (
           <div
@@ -1597,7 +1717,7 @@ export function RoadmapStudio({
         )}
 
         {/* Search + Filter Row (always visible, wraps cleanly at 320px) */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="sheer-dock rounded-2xl p-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             {[
               { id: 'all' as const, label: 'All Samples' },
@@ -1635,7 +1755,7 @@ export function RoadmapStudio({
 
         {/* Sample Catalog Grid */}
         {filteredCatalog.length === 0 ? (
-          <div className="rounded-2xl border border-[var(--nw-hairline)] p-8 text-center space-y-3">
+          <div className="rounded-2xl border border-[var(--nw-hairline)] bg-[var(--card-bg)] backdrop-blur-md p-8 text-center space-y-3">
             <p className="font-display text-lg font-semibold">No tracks match your filter</p>
             <p className="text-xs text-[var(--nw-editorial-muted)]">
               Try a different search term or reset your filters to view all sample tracks.
@@ -1659,7 +1779,7 @@ export function RoadmapStudio({
               return (
                 <article
                   key={item.id}
-                  className="rounded-2xl border border-[var(--nw-hairline)] bg-[var(--nw-sidebar-bg)] overflow-hidden flex flex-col justify-between hover:border-[var(--nw-hairline-strong)] transition-colors"
+                  className="rounded-2xl border border-[var(--nw-hairline)] bg-[var(--card-bg)] backdrop-blur-md shadow-md overflow-hidden flex flex-col justify-between hover:border-[var(--nw-hairline-strong)] transition-colors"
                 >
                   <div>
                     <div className="relative h-40 overflow-hidden border-b border-[var(--nw-hairline)]">
@@ -1733,5 +1853,6 @@ export function RoadmapStudio({
         }}
       />
     </div>
+    </AppleScrollyCanvas>
   );
 }

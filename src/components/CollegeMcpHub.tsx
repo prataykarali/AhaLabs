@@ -32,6 +32,13 @@ import type { ByokKeys, CollegeCourse, MascotTone, McpToolSpec } from '../shared
 import { ClientApiError, apiGetJson, apiPostJson, uploadAndExtractFile } from '../lib/apiClient';
 import { SAMPLE_COURSES } from '../data/demoPresets';
 import { parseIcsDeadlines } from '../utils/whiteboardMath';
+import { AppleScrollyCanvas, type ScrollyBeatChapter } from './AppleScrollyCanvas';
+
+const COLLEGE_CHAPTERS: ScrollyBeatChapter[] = [
+  { id: 'college-courses', label: '01 · Courses', targetPercent: 0 },
+  { id: 'college-import', label: '02 · Import', targetPercent: 0.55 },
+  { id: 'college-mcp', label: '03 · MCP Tools', targetPercent: 0.94 },
+];
 
 interface CollegeMcpHubProps {
   courses: CollegeCourse[];
@@ -363,7 +370,7 @@ export function CollegeMcpHub({
         revealCoursesSection();
         onMascotReact('Topic Researched', `Fetched public info & ${res.course.topics.length} study targets!`, 'celebrate');
       } catch (err) {
-        if (err instanceof ClientApiError && err.isByokRecoverable) {
+        if (err instanceof ClientApiError && (err.isAuthRequired || err.isByokRecoverable)) {
           onByokNeeded(err, () => void execute());
           setConnectorState('topic', {
             status: 'error',
@@ -415,7 +422,7 @@ export function CollegeMcpHub({
         revealCoursesSection();
         onMascotReact('Syllabus Parsed', `Extracted ${res.course.topics.length} study topics!`, 'celebrate');
       } catch (err) {
-        if (err instanceof ClientApiError && err.isByokRecoverable) {
+        if (err instanceof ClientApiError && (err.isAuthRequired || err.isByokRecoverable)) {
           onByokNeeded(err, () => void execute());
           setConnectorState('url', {
             status: 'error',
@@ -556,7 +563,7 @@ export function CollegeMcpHub({
         revealCoursesSection();
         onMascotReact('Syllabus Uploaded', `Extracted ${res.course.topics.length} topics from ${file.name}!`, 'celebrate');
       } catch (err) {
-        if (err instanceof ClientApiError && err.isByokRecoverable) {
+        if (err instanceof ClientApiError && (err.isAuthRequired || err.isByokRecoverable)) {
           onByokNeeded(err, () => void execute());
           setConnectorState('file', {
             status: 'error',
@@ -877,15 +884,16 @@ export function CollegeMcpHub({
   );
 
   return (
+    <AppleScrollyCanvas frameSet="college" scrimVariant="workspace" chapters={COLLEGE_CHAPTERS}>
     <div
       data-testid="college-mcp-split-shell"
-      className="min-h-[calc(100vh-4rem)] flex flex-col lg:flex-row bg-[var(--bg-deep)] text-[var(--text-ink)]"
+      className="min-h-[calc(100vh-4rem)] flex flex-col lg:flex-row text-[var(--text-ink)]"
     >
       {/* Desktop Collapsible Assistant Sidebar (Hidden on mobile — mobile uses bottom Ask sheet) */}
       {desktopAssistantOpen && (
         <aside
           aria-label="Owlet College assistant"
-          className="hidden lg:flex lg:w-[310px] xl:w-[340px] shrink-0 lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] border-r border-[var(--border-subtle)] bg-[var(--bg-card)] flex-col"
+          className="hidden lg:flex lg:w-[310px] xl:w-[340px] shrink-0 lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] border-r border-[var(--border-subtle)] bg-[var(--card-bg)] backdrop-blur-md flex-col"
         >
           {renderAssistantBody(false)}
         </aside>
@@ -909,12 +917,12 @@ export function CollegeMcpHub({
         </div>
       )}
 
-      {/* Main Content Area — Courses & Import ALWAYS come first */}
+      {/* Main Content Area — Courses & Import ALWAYS come first over Pixar College Library canvas */}
       <div
         ref={mainScrollRef}
-        className="flex-1 min-w-0 px-4 sm:px-8 lg:px-12 pt-5 sm:pt-7 pb-28 lg:pb-14 overflow-y-auto"
+        className="flex-1 min-w-0 px-4 sm:px-8 lg:px-10 pt-5 sm:pt-7 pb-28 lg:pb-14"
       >
-        <div className="max-w-[820px] mx-auto space-y-6 sm:space-y-8">
+        <div className="max-w-[860px] mx-auto space-y-6 sm:space-y-8 rounded-3xl p-4 sm:p-7 bg-[var(--card-bg)] backdrop-blur-md border border-[var(--border-subtle)] shadow-lg">
           {/* Desktop / Tablet single top toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -1700,5 +1708,6 @@ export function CollegeMcpHub({
         </div>
       </nav>
     </div>
+    </AppleScrollyCanvas>
   );
 }

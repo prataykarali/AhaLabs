@@ -136,7 +136,7 @@ export function RoadmapSplitBuilder({
           setActiveQIndex(0);
         }
       } catch (err) {
-        if (err instanceof ClientApiError && err.isByokRecoverable) {
+        if (err instanceof ClientApiError && (err.isAuthRequired || err.isByokRecoverable)) {
           if (history.length <= 1) {
             setTurns((prev) => [
               ...prev,
@@ -149,7 +149,7 @@ export function RoadmapSplitBuilder({
                     : planMode === 'course_x_project'
                       ? 'Course × Project Roadmap'
                       : 'Multi-Project Roadmap'
-                }. Answer the quick prompts below or click Build now anytime.`,
+                }. Answer the quick prompts below — clicking Build Roadmap will prompt sign-in or your own API key.`,
               },
             ]);
             setQuestions([

@@ -113,6 +113,7 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authReason, setAuthReason] = useState<string | null>(null);
   const [serverSession, setServerSession] = useState<{ authenticated: boolean; error?: string }>({
     authenticated: false,
   });
@@ -123,6 +124,8 @@ export default function App() {
   const [byokReason, setByokReason] = useState<string | null>(null);
   const [byokHighlight, setByokHighlight] = useState<'nvidia' | 'tavily' | 'github' | null>(null);
   const [pendingRetry, setPendingRetry] = useState<(() => void) | null>(null);
+  const pendingRetryRef = useRef<(() => void) | null>(null);
+  pendingRetryRef.current = pendingRetry;
 
   const [latestReaction, setLatestReaction] = useState<NovaReaction | null>(null);
   const [reactionHistory, setReactionHistory] = useState<NovaReaction[]>([]);
@@ -198,6 +201,14 @@ export default function App() {
         return;
       }
       setAuthError(null);
+      setAuthReason(null);
+      if (pendingRetryRef.current) {
+        const retryFn = pendingRetryRef.current;
+        pendingRetryRef.current = null;
+        setPendingRetry(null);
+        setAuthOpen(false);
+        window.setTimeout(retryFn, 150);
+      }
       emitMascotReaction('Signed In', `Welcome back, ${nextUser.displayName?.split(' ')[0] || 'Student'}! Cloud Sync active.`, 'celebrate');
       void verifyServerAuthSession();
       try {
@@ -261,6 +272,15 @@ export default function App() {
     retry: () => void,
     highlight?: 'nvidia' | 'tavily' | 'github'
   ) => {
+    if (err.isAuthRequired) {
+      setAuthReason(err.message);
+      setByokReason(err.message);
+      setByokHighlight(highlight ?? 'nvidia');
+      setPendingRetry(() => retry);
+      setAuthOpen(true);
+      emitMascotReaction('Sign in required', err.message, 'warning');
+      return;
+    }
     setByokReason(err.message);
     const fallbackHighlight = err.provider === 'host' ? 'nvidia' : err.provider;
     setByokHighlight(highlight ?? fallbackHighlight ?? 'nvidia');
@@ -450,12 +470,8 @@ export default function App() {
       {/* Top Bar Contract: Hidden during Full-Screen AI Whiteboard so board covers 100% viewport */}
       {!isFullScreenBoard && (
       <header
-        className={`sticky top-0 z-30 border-b transition-colors ${
-          isEditorialView
-            ? 'border-[var(--nw-hairline)]'
-            : 'border-[var(--hairline)] backdrop-blur-xl'
-        }`}
-        style={{ backgroundColor: isEditorialView ? 'var(--nw-sidebar-bg)' : 'var(--bg-header)' }}
+        className="sticky top-0 z-30 border-b border-[var(--hairline)] backdrop-blur-xl transition-colors"
+        style={{ backgroundColor: 'var(--bg-header)' }}
       >
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
           <button
@@ -674,12 +690,10 @@ export default function App() {
 
       {!isFullScreenBoard && (
       <footer
-        className={`border-t py-6 px-4 md:px-8 text-xs ${
-          isEditorialView
-            ? 'border-[var(--nw-hairline)] text-[var(--nw-editorial-muted)]'
-            : 'border-[var(--hairline)] text-[var(--text-muted)] backdrop-blur-md'
-        } ${isEditorialView ? 'pb-24 lg:pb-6' : ''}`}
-        style={{ backgroundColor: isEditorialView ? 'var(--nw-sidebar-bg)' : 'var(--bg-header)' }}
+        className={`border-t border-[var(--hairline)] py-6 px-4 md:px-8 text-xs text-[var(--text-muted)] backdrop-blur-xl ${
+          isEditorialView ? 'pb-24 lg:pb-6' : ''
+        }`}
+        style={{ backgroundColor: 'var(--bg-header)' }}
       >
         <div className="max-w-7xl mx-auto lg:pr-32 flex flex-wrap items-center justify-between gap-3">
           <span>Owlet Studio · Owlet Whiteboard, Owlet Roadmaps &amp; Owlet College</span>
@@ -723,7 +737,10 @@ export default function App() {
           setByokHighlight(null);
           setByokOpen(true);
         }}
-        onOpenAuth={() => setAuthOpen(true)}
+        onOpenAuth={() => {
+          setAuthReason(null);
+          setAuthOpen(true);
+        }}
       />
       )}
 
@@ -732,6 +749,7 @@ export default function App() {
         user={user}
         authBusy={authBusy}
         authError={authError}
+        reason={authReason}
         serverSession={serverSession}
         mcpToken={mcpToken}
         syncedCounts={{
@@ -744,7 +762,14 @@ export default function App() {
         onSignOut={handleSignOut}
         onRotateMcpToken={() => setMcpToken(generateCryptoMcpToken())}
         onRefreshServerSession={verifyServerAuthSession}
-        onClose={() => setAuthOpen(false)}
+        onOpenByok={() => {
+          setAuthOpen(false);
+          setByokOpen(true);
+        }}
+        onClose={() => {
+          setAuthOpen(false);
+          setAuthReason(null);
+        }}
       />
 
       <ByokModal

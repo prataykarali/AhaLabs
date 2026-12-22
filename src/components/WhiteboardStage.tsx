@@ -868,7 +868,7 @@ export function WhiteboardStage({
           title: pausedStepTitle,
         });
       } catch (err) {
-        if (err instanceof ClientApiError && err.isByokRecoverable) {
+        if (err instanceof ClientApiError && (err.isAuthRequired || err.isByokRecoverable)) {
           onByokNeeded(err, () => void runCall());
         } else {
           setErrorBanner(err instanceof Error ? err.message : 'Could not answer question right now.');
@@ -1049,7 +1049,7 @@ export function WhiteboardStage({
           'orbit'
         );
       } catch (err) {
-        if (err instanceof ClientApiError && err.isByokRecoverable) {
+        if (err instanceof ClientApiError && (err.isAuthRequired || err.isByokRecoverable)) {
           onByokNeeded(err, () => void run());
         } else {
           setErrorBanner(err instanceof Error ? err.message : 'Unable to generate step-below explanation.');
