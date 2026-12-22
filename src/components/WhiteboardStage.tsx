@@ -1121,7 +1121,7 @@ export function WhiteboardStage({
 
   const targetTotalSec = Math.max(60, lesson.estimatedMinutes * 60);
 
-  // Split narration into bold lead phrase + calm body (matches ahaboard.ai caption style!)
+  // Split narration into bold lead phrase + calm body for live captions.
   const captionParts = useMemo(() => {
     const text = qaBubble?.reply || currentStep?.spokenNarration || '';
     const words = text.trim().split(/\s+/);

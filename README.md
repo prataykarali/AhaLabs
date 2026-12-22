@@ -46,6 +46,6 @@ Before exposing paid provider keys publicly:
 ### Container build
 
 ```sh
-docker build --build-arg APP_URL=https://studio.example -t ahaboard-studio .
-docker run -p 3000:3000 -e GEMINI_API_KEY=... ahaboard-studio
+docker build --build-arg APP_URL=https://owlet-studio.ai.studio -t owlet-studio .
+docker run -p 3000:3000 -e GEMINI_API_KEY=... owlet-studio
 ```

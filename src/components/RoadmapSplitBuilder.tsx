@@ -255,7 +255,7 @@ export function RoadmapSplitBuilder({
       data-testid="nextwork-split-builder"
       className="nw-shell min-h-[calc(100vh-4rem)] flex flex-col lg:flex-row"
     >
-      {/* LEFT PANE: Clean NextWork Obsidian AI Architect Sidebar */}
+      {/* LEFT PANE: Obsidian AI Architect Sidebar */}
       {!sidebarCollapsed && (
         <aside className="nw-sidebar w-full lg:w-[34%] xl:w-[32%] lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] border-b lg:border-b-0 lg:border-r flex flex-col justify-between p-5">
           <div className="space-y-4 overflow-y-auto pr-1 flex-1">
@@ -521,7 +521,7 @@ export function RoadmapSplitBuilder({
         </aside>
       )}
 
-      {/* RIGHT PANE: Clean NextWork Live Reading Document */}
+      {/* RIGHT PANE: Live Reading Document */}
       <section
         data-testid="nextwork-live-page-canvas"
         className="flex-1 px-6 sm:px-10 lg:px-14 py-7 space-y-8 overflow-y-auto bg-[var(--nw-canvas-bg)]"

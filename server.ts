@@ -99,7 +99,7 @@ function sendRouteError(res: Response, err: unknown) {
     });
   }
   const message = err instanceof Error ? err.message : 'Unexpected server error.';
-  console.error('[Ahaboard Server Error]', message);
+  console.error('[Owlet Studio Server Error]', message);
   if (/\b503\b|high demand|overloaded|UNAVAILABLE/i.test(message)) {
     return res.status(503).json({
       errorCode: 'SERVICE_UNAVAILABLE',
@@ -247,10 +247,10 @@ function sanitizeQuizzes(rawQuizzes: Partial<QuizQuestion>[] | undefined): QuizQ
     }));
 }
 
-const WHITEBOARD_SYSTEM_PROMPT = `You are Owl Tutor on Ahaboard Studio — a warm, crystal-clear visual professor who WRITES dense, legible, high-value handwritten notes and diagrams live across a 1400px warm-ivory whiteboard while explaining naturally aloud.
+const WHITEBOARD_SYSTEM_PROMPT = `You are Owl Tutor on Owlet Studio — a warm, crystal-clear visual professor who WRITES dense, legible, high-value handwritten notes and diagrams live across a 1400px warm-ivory whiteboard while explaining naturally aloud.
 Return STRICT valid JSON only (no markdown fences, no commentary outside JSON).
 
-NON-NEGOTIABLE WRITING & PEDAGOGY RULES (LIKE AHABOARD.AI):
+NON-NEGOTIABLE WRITING & PEDAGOGY RULES:
 1. NEVER write "Chapter 1", "Ch 1", "Chapter", or "Today's Path" filler anywhere on the board or in narration! Teach real substance right away using descriptive concept headings (e.g. "Core Intuition: Why Attention Scales", "Derivation & Matrix Shapes", "Worked Numerical Walkthrough").
 2. MAKE THE BOARD ACTUALLY WRITE SUBSTANTIAL NOTES WITH ZERO OVERLAP: Every step MUST contain 7–10 non-overlapping primitives spread cleanly across 3 columns (Left x:28..450, Center x:490..925, Right x:960..1372). Keep single-column widths w <= 430 so text NEVER bleeds into adjacent columns!
    - LEFT COLUMN (x: 28, w <= 425):
@@ -345,7 +345,7 @@ async function startServer() {
         return res.status(403).send('Host not allowed for whiteboard image proxy.');
       }
       const upstream = await fetchSafeExternal(parsed.toString(), {
-        headers: { 'User-Agent': 'AhaboardStudio/1.0 (educational whiteboard)' },
+        headers: { 'User-Agent': 'OwletStudio/1.0 (educational whiteboard)' },
         signal: AbortSignal.timeout(7000),
       });
       if (!upstream.ok) {
@@ -1233,7 +1233,7 @@ Return STRICT JSON:
     }
   });
 
-  // 12b. NextWork-Style Split-Screen AI Copilot Chat (Answers, Quizzes & Coaches on Active Roadmap/Project)
+  // 12b. Split-Screen AI Copilot Chat (Answers, Quizzes & Coaches on Active Roadmap/Project)
   app.post('/api/roadmap/copilot-chat', rateLimit(50), async (req, res) => {
     try {
       const nvidiaCtx = getNvidiaCtx(req);
@@ -1274,10 +1274,10 @@ Return STRICT JSON:
         role: 'roadmap_architect',
         systemInstruction:
           mode === 'quiz'
-            ? 'You are a crisp, encouraging NextWork-style AI Project Coach running an interactive quiz. Ask one sharp conceptual or practical question at a time, evaluate answers clearly, and keep responses under 130 words.'
+            ? 'You are a crisp, encouraging AI Project Coach running an interactive quiz. Ask one sharp conceptual or practical question at a time, evaluate answers clearly, and keep responses under 130 words.'
             : mode === 'coach'
               ? 'You are a practical engineering mentor helping a learner ship a roadmap project without overwhelm. Give clear, concrete next actions in under 140 words.'
-              : 'You are a warm, knowledgeable NextWork-style AI Copilot inside a Roadmaps & Projects studio. Give clear, scannable, practical answers tailored to the learner’s active roadmap and milestone in under 150 words.',
+              : 'You are a warm, knowledgeable AI Copilot inside Owlet Roadmaps. Give clear, scannable, practical answers tailored to the learner’s active roadmap and milestone in under 150 words.',
         prompt: `Active Roadmap: "${roadmapTitle || 'Custom Roadmap'}"
 Goal: ${roadmapGoal || 'Master by building'}
 Current Project: ${projectTitle || 'Project 1'}
@@ -1352,7 +1352,7 @@ Return JSON: { "files": [{ "path": "README.md", "language": "markdown", "content
           message: 'Enter a GitHub Personal Access Token (repo scope) in API Settings to push directly to GitHub.',
         });
       }
-      const { repoName, description = 'Generated with Ahaboard Studio', files = [] } = req.body as {
+      const { repoName, description = 'Generated with Owlet Studio', files = [] } = req.body as {
         repoName?: string;
         description?: string;
         files?: ScaffoldFile[];
@@ -1369,7 +1369,7 @@ Return JSON: { "files": [{ "path": "README.md", "language": "markdown", "content
         return res.status(400).json({ errorCode: 'EGM_SECURITY_BLOCK', message: fileAudit.reason });
       }
 
-      const cleanName = (repoName || `ahaboard-project-${Date.now()}`)
+      const cleanName = (repoName || `owlet-project-${Date.now()}`)
         .toLowerCase()
         .replace(/[^a-z0-9-_]+/g, '-')
         .slice(0, 60);
@@ -1380,7 +1380,7 @@ Return JSON: { "files": [{ "path": "README.md", "language": "markdown", "content
           Authorization: `Bearer ${token}`,
           Accept: 'application/vnd.github+json',
           'Content-Type': 'application/json',
-          'User-Agent': 'AhaboardStudio',
+          'User-Agent': 'OwletStudio',
         },
         body: JSON.stringify({ name: cleanName, description, auto_init: true, private: false }),
       });
@@ -1407,7 +1407,7 @@ Return JSON: { "files": [{ "path": "README.md", "language": "markdown", "content
             Authorization: `Bearer ${token}`,
             Accept: 'application/vnd.github+json',
             'Content-Type': 'application/json',
-            'User-Agent': 'AhaboardStudio',
+            'User-Agent': 'OwletStudio',
           },
           body: JSON.stringify({
             message: `Add ${filePath}`,
@@ -1699,7 +1699,7 @@ Return JSON: { "title": "...", "code": "CS 101", "topics": ["up to 8"], "traps":
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Ahaboard Studio server running on http://0.0.0.0:${PORT}`);
+    console.log(`Owlet Studio server running on http://0.0.0.0:${PORT}`);
   });
 }
 

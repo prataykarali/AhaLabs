@@ -667,14 +667,14 @@ export function buildLocalMcpBridgeScript(serverOrigin: string, token: string): 
   const cleanOrigin = serverOrigin.replace(/\/$/, '');
   return `#!/usr/bin/env node
 /**
- * Ahaboard Studio Local MCP Bridge (stdio <-> HTTP JSON-RPC 2.0)
+ * Owlet Studio Local MCP Bridge (stdio <-> HTTP JSON-RPC 2.0)
  * Usage in .vscode/mcp.json:
  *   { "servers": { "ahaboard-local": { "command": "node", "args": ["./ahaboard-mcp-bridge.mjs"] } } }
  */
 import readline from 'node:readline';
 
-const MCP_ENDPOINT = process.env.AHABOARD_MCP_URL || '${cleanOrigin}/api/mcp';
-const MCP_TOKEN = process.env.AHABOARD_MCP_TOKEN || '${token}';
+const MCP_ENDPOINT = process.env.OWLET_MCP_URL || process.env.AHABOARD_MCP_URL || '${cleanOrigin}/api/mcp';
+const MCP_TOKEN = process.env.OWLET_MCP_TOKEN || process.env.AHABOARD_MCP_TOKEN || '${token}';
 
 const rl = readline.createInterface({ input: process.stdin, terminal: false });
 

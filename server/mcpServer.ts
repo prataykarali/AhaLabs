@@ -40,7 +40,7 @@ export const MCP_TOOLS: McpToolSpec[] = [
   },
   {
     name: 'explain_concept_on_board',
-    description: 'Queues a visual whiteboard explanation prompt from VS Code onto the student’s Ahaboard workspace.',
+    description: 'Queues a visual whiteboard explanation prompt from VS Code onto the student’s Owlet Studio workspace.',
     category: 'whiteboard',
     inputSchema: {
       type: 'object',
@@ -207,7 +207,7 @@ export async function handleMcpRpc(req: Request, res: Response) {
         result: {
           protocolVersion: '2025-03-26',
           capabilities: { tools: {}, resources: {} },
-          serverInfo: { name: 'ahaboard-studio-mcp', version: '2.0.0' },
+          serverInfo: { name: 'owlet-studio-mcp', version: '2.0.0' },
         },
       });
     }
@@ -267,7 +267,7 @@ export async function handleMcpRpc(req: Request, res: Response) {
               content: [
                 {
                   type: 'text',
-                  text: 'No active roadmap synced yet. Create or open a roadmap in Ahaboard Studio first.',
+                  text: 'No active roadmap synced yet. Create or open a roadmap in Owlet Studio first.',
                 },
               ],
             },
@@ -323,7 +323,7 @@ export async function handleMcpRpc(req: Request, res: Response) {
             content: [
               {
                 type: 'text',
-                text: `Completed milestone "${found.milestone.title}". Daily progress updated in Ahaboard Studio.`,
+                text: `Completed milestone "${found.milestone.title}". Daily progress updated in Owlet Studio.`,
               },
             ],
           },
@@ -351,7 +351,7 @@ export async function handleMcpRpc(req: Request, res: Response) {
             content: [
               {
                 type: 'text',
-                text: `Queued "${topic}" on Ahaboard Studio whiteboard (EGM Goldfish verified).`,
+                text: `Queued "${topic}" on Owlet Studio whiteboard (EGM Goldfish verified).`,
               },
             ],
           },

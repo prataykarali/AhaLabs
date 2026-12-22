@@ -13,7 +13,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   }
 
   componentDidCatch(error: Error) {
-    console.error('Ahaboard ErrorBoundary caught:', error);
+    console.error('Owlet Studio ErrorBoundary caught:', error);
   }
 
   render() {

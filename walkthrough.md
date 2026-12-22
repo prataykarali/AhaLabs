@@ -1,8 +1,8 @@
-# Ahaboard Studio — Feature Audit, NextWork UI & Verification Walkthrough
+# Owlet Studio — Feature Audit, Guided Roadmaps UI & Verification Walkthrough
 
 # Security Summary
 
-Ahaboard Studio applies the dual-pass architectural principles of `google/elephant-goldfish-model` (EGM): separating a **stateless, zero-history Goldfish auditor** (`/server/egmSecurityGuard.ts`, `/server/urlSecurity.ts`) from context-rich lesson generation, roadmap scaffolding, syllabus scraping, and MCP JSON-RPC execution across `/server.ts`, `/server/mcpServer.ts`, and `/server/scraperAndTavily.ts`.
+Owlet Studio applies the dual-pass architectural principles of `google/elephant-goldfish-model` (EGM): separating a **stateless, zero-history Goldfish auditor** (`/server/egmSecurityGuard.ts`, `/server/urlSecurity.ts`) from context-rich lesson generation, roadmap scaffolding, syllabus scraping, and MCP JSON-RPC execution across `/server.ts`, `/server/mcpServer.ts`, and `/server/scraperAndTavily.ts`.
 
 ## 1. EGM Dual-Pass Controls Implemented
 - **Stateless Input & Prompt-Injection Audit (`auditTextWithGoldfish`)**:
@@ -17,7 +17,7 @@ Ahaboard Studio applies the dual-pass architectural principles of `google/elepha
 - **Scaffold Path Confinement & Export Redaction (`auditScaffoldFilesWithGoldfish`, `sanitizeRelativeRepoPath`)**:
   - Enforces bounded relative paths before VS Code ZIP packaging or GitHub export (`/api/roadmap/scaffold`, `/api/roadmap/export-github`), blocks overwrites to `.git/`, `.github/workflows/`, `.exe`, and `.sh`, and fails closed if any generated file contains unredacted secrets or pipe-to-shell installers.
 - **Rate Limiting & Safe DOM Output**:
-  - Applies per-endpoint sliding-window rate limits in `/server.ts`, keeps secrets strictly server-side or BYOK-scoped in request headers (never hardcoded), and renders whiteboard/NextWork UI using safe React & SVG bindings.
+  - Applies per-endpoint sliding-window rate limits in `/server.ts`, keeps secrets strictly server-side or BYOK-scoped in request headers (never hardcoded), and renders whiteboard/Owlet Studio split UI using safe React & SVG bindings.
 
 ---
 
@@ -25,7 +25,7 @@ Ahaboard Studio applies the dual-pass architectural principles of `google/elepha
 
 ### 1. Automated Unit & Security Test Suite (`node:test`)
 - **Command**: `npx --yes tsx --test src/utils/*.test.ts server/*.test.ts`
-- **Result**: **29 / 29 tests passed (`pass: 29, fail: 0`)**:
+- **Result**: **33 / 33 tests passed (`pass: 33, fail: 0`)** (after redesign & launch prep; originally 29 / 29):
   - `/server/security.test.ts`: Verified `auditUrlWithGoldfish` blocks `127.0.0.1`, `169.254.169.254`, `javascript:`, and `.exe` links; `auditTextWithGoldfish` blocks prompt injection, XSS, and `ghp_*` token leaks while allowing normal educational queries; `isolateUntrustedData` neutralizes delimiter escapes; `auditScaffoldFilesWithGoldfish` blocks `../../.ssh/authorized_keys` path traversal and embedded `sk-proj-*` secrets; and `auditUploadedFileWithGoldfish` rejects PE `MZ` executables disguised as `.png` and PDFs containing `/OpenAction` JavaScript.
   - `/src/utils/whiteboardMath.test.ts`: Verified column-scoped overlap prevention (`preventColumnOverlaps`) across stacked notes, top banners, horizontal column confinement, dynamic canvas height expansion (`computeStepBoardHeight`, up to `1280px`), full 1400px canvas horizontal distribution (`ensureFullBoardSpread`), auto concept sizing without chapter-spam (`classifyLectureSize`), bounded audio watchdog timing, and quiz/Socratic step transitions.
   - `/src/utils/scrollyFrames.test.ts`, `/src/utils/roadmapPacing.test.ts`, `/server/scraperAndTavily.test.ts`: Verified scroll frame blending, daily task pacing, topic keyword extraction, Jina Markdown parsing, DuckDuckGo redirect unwrapping, and heuristic syllabus extraction.
@@ -36,7 +36,7 @@ Ahaboard Studio applies the dual-pass architectural principles of `google/elepha
 
 ### 3. Live Headless Browser Verification (`playwright-cli` + Chromium against `http://localhost:3000`)
 - **Home & Desktop/Mobile Responsiveness**: Zero console errors, zero broken images (`brokenImgs: 0`), desktop `1440×900` and mobile `390×844` zero horizontal overflow (`scrollWidth === innerWidth`).
-- **NextWork.ai Split-Screen UI (Roadmaps, College MCP, VS Code)**:
+- **Owlet Studio Split-Screen UI (Roadmaps, College MCP, VS Code)**:
   - Verified obsidian/sunlit-paper split layout (`#171514` sidebar + greeting + rectangular arrow prompts + matte composer alongside `#1D1B1A` document pane with bordered rectangular tag, Fraunces heading, 2×3 metadata strip, `30 Second Summary`, right-edge tick rail, and floating bottom dock).
   - Verified `"Load Sample Courses"` on College MCP populates `BIO 110` & `CS 301` with green `EGM` security badges and synchronizes the amber indicator dot cleanly inside the active `Courses` pill.
 - **Whiteboard Live Classroom — Step 3 Varied Diagrams & Zero Overlap**:

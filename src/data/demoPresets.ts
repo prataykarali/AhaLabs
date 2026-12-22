@@ -18,7 +18,7 @@ export const SAMPLE_LESSONS: WhiteboardLesson[] = [
     subject: 'Computer Vision',
     language: 'English',
     prompt: 'Teach how Computer Vision turns raw pixel arrays into object predictions',
-    modelUsed: 'Ahaboard Visual Engine',
+    modelUsed: 'Owlet Visual Engine',
     transcript: [],
     traps: [
       'Confusing RGB pixel intensity (0–255) with semantic shape features.',
@@ -359,7 +359,7 @@ export const SAMPLE_LESSONS: WhiteboardLesson[] = [
     subject: 'Systems',
     language: 'English',
     prompt: 'Deep 42-minute lecture on Distributed Systems, CAP Theorem, and Raft Consensus',
-    modelUsed: 'Ahaboard Deep Lecture Engine',
+    modelUsed: 'Owlet Deep Lecture Engine',
     transcript: [],
     traps: [
       'Thinking CAP means you pick 2 of 3 forever—partitions happen, so you choose CP vs AP during a partition.',
@@ -575,7 +575,7 @@ export const SAMPLE_ROADMAP: RoadmapPlan = {
         {
           path: 'README.md',
           language: 'markdown',
-          content: '# Project 1: College Syllabus Scraper & MCP Tool\n\nBuilt step by step via Ahaboard Studio daily milestones.\n',
+          content: '# Project 1: College Syllabus Scraper & MCP Tool\n\nBuilt step by step via Owlet Studio daily milestones.\n',
         },
         {
           path: 'src/index.ts',
@@ -784,7 +784,7 @@ export const NEXTWORK_CATALOG_ITEMS: NextWorkCatalogItem[] = [
             {
               path: 'README.md',
               language: 'markdown',
-              content: '# Distributed Cloud Telemetry Pipeline\n\nSingle-session NextWork-style build.\n',
+              content: '# Distributed Cloud Telemetry Pipeline\n\nSingle-session guided build.\n',
             },
           ],
           milestones: [
