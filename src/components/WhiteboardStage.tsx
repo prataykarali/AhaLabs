@@ -43,6 +43,7 @@ import { UserScratchpad } from './UserScratchpad';
 
 interface WhiteboardStageProps {
   lesson: WhiteboardLesson;
+  initialAudioEnabled?: boolean;
   scratchpadAnnotations: BoardAnnotation[];
   onUpdateScratchpad: (next: BoardAnnotation[]) => void;
   byok: ByokKeys;
@@ -71,6 +72,7 @@ function getPencilAnchor(p?: BoardPrimitive): { x: number; y: number } | null {
 
 export function WhiteboardStage({
   lesson,
+  initialAudioEnabled = true,
   scratchpadAnnotations,
   onUpdateScratchpad,
   byok,
@@ -83,7 +85,7 @@ export function WhiteboardStage({
   const [revealedCount, setRevealedCount] = useState(1);
   const [activeWriteProgress, setActiveWriteProgress] = useState(0.05);
   const [isLivePlaying, setIsLivePlaying] = useState(true);
-  const [audioEnabled, setAudioEnabled] = useState(true);
+  const [audioEnabled, setAudioEnabled] = useState(initialAudioEnabled);
   const [playbackRate, setPlaybackRate] = useState<(typeof SPEED_OPTIONS)[number]>(1);
   const [zoomPercent, setZoomPercent] = useState(100);
   const [isSpeaking, setIsSpeaking] = useState(false);

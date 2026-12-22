@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "ceremonial-oarlock-hc43l",
+    "production": "ceremonial-oarlock-hc43l"
+  }
+}

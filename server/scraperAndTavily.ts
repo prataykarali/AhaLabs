@@ -176,7 +176,11 @@ export function parseJinaMarkdown(rawMarkdown: string, targetUrl: string): {
  * 2. Built-in Adaptive DOM HTML extractor (cheerio)
  * 3. Gemini url_context fallback (if GEMINI_API_KEY is configured)
  */
-export async function adaptiveScrapeUrl(targetUrl: string): Promise<ScrapedPageResult> {
+export async function adaptiveScrapeUrl(
+  targetUrl: string,
+  options: { allowServerPaidFallback?: boolean } = {}
+): Promise<ScrapedPageResult> {
+  const allowServerPaidFallback = options.allowServerPaidFallback !== false;
   const urlAudit = await auditUrlWithGoldfish(targetUrl);
   if (!urlAudit.safe) {
     throw new Error(urlAudit.reason || 'Blocked unsafe URL.');
@@ -232,7 +236,7 @@ export async function adaptiveScrapeUrl(targetUrl: string): Promise<ScrapedPageR
   }
 
   // Tier 3: Gemini url_context fallback
-  if (!html && isGeminiConfigured()) {
+  if (!html && allowServerPaidFallback && isGeminiConfigured()) {
     const viaGemini = await extractUrlWithGemini(safeTarget);
     return {
       url: safeTarget,
@@ -415,7 +419,8 @@ export function extractSyllabusHeuristic(scraped: ScrapedPageResult): {
 
 export async function scrapeGraphExtractSyllabus(
   scraped: ScrapedPageResult,
-  ctx?: NvidiaRequestContext
+  ctx?: NvidiaRequestContext,
+  options: { allowServerPaidFallback?: boolean } = {}
 ): Promise<{
   courseTitle: string;
   courseCode: string;
@@ -423,8 +428,9 @@ export async function scrapeGraphExtractSyllabus(
   traps: string[];
   deadlines: Array<{ title: string; dueDate: string; kind: 'exam' | 'assignment' | 'lab' | 'quiz' }>;
 }> {
-  const hasNvidiaKey = Boolean(ctx?.apiKey?.trim() || process.env.NVIDIA_API_KEY?.trim());
-  if (!hasNvidiaKey) {
+  const hasUserKey = Boolean(ctx?.apiKey?.trim());
+  const allowHostKey = options.allowServerPaidFallback !== false && Boolean(process.env.NVIDIA_API_KEY?.trim());
+  if (!hasUserKey && !allowHostKey) {
     return extractSyllabusHeuristic(scraped);
   }
 
@@ -605,7 +611,12 @@ export async function searchEducationalWebImages(topic: string, limit = 6): Prom
   return collected;
 }
 
-export async function searchKeylessWebStudyResources(query: string, maxResults = 6): Promise<StudyResource[]> {
+export async function searchKeylessWebStudyResources(
+  query: string,
+  maxResults = 6,
+  options: { allowServerPaidFallback?: boolean } = {}
+): Promise<StudyResource[]> {
+  const allowServerPaidFallback = options.allowServerPaidFallback !== false;
   const cleanQuery = extractTopicKeywords(query) || query.trim().slice(0, 120);
   if (!cleanQuery) return [];
   const collected: StudyResource[] = [];
@@ -686,7 +697,7 @@ export async function searchKeylessWebStudyResources(query: string, maxResults =
     })(),
   ]);
 
-  if (collected.length < 2 && isGeminiConfigured()) {
+  if (collected.length < 2 && allowServerPaidFallback && isGeminiConfigured()) {
     const grounded = await searchLiveWebWithGemini(`${cleanQuery} tutorial documentation`);
     for (const src of grounded.sources) {
       let host = 'web';
@@ -737,7 +748,11 @@ export async function searchKeylessWebStudyResources(query: string, maxResults =
  * verified educational diagrams (Wikimedia Commons + Wikipedia), and study links
  * purely from a topic name — ZERO URL and ZERO Scrapling required.
  */
-export async function fetchKeylessTopicInfo(topic: string): Promise<KeylessTopicInfo> {
+export async function fetchKeylessTopicInfo(
+  topic: string,
+  options: { allowServerPaidFallback?: boolean } = {}
+): Promise<KeylessTopicInfo> {
+  const allowServerPaidFallback = options.allowServerPaidFallback !== false;
   const keywords = extractTopicKeywords(topic) || topic.trim().slice(0, 90);
   if (!keywords) {
     return { keywords: '', summary: '', facts: [], images: [], resources: [] };
@@ -792,13 +807,13 @@ export async function fetchKeylessTopicInfo(topic: string): Promise<KeylessTopic
       }
     })(),
     searchEducationalWebImages(topic),
-    searchKeylessWebStudyResources(keywords, 5),
+    searchKeylessWebStudyResources(keywords, 5, { allowServerPaidFallback }),
   ]);
 
   void wikiSummaryRes;
   void ddgRes;
 
-  if (!summary && facts.length === 0 && isGeminiConfigured()) {
+  if (!summary && facts.length === 0 && allowServerPaidFallback && isGeminiConfigured()) {
     const grounded = await searchLiveWebWithGemini(topic);
     if (grounded.summary) summary = grounded.summary;
     for (const f of grounded.facts) facts.push(f);
@@ -844,10 +859,16 @@ export async function searchTavilyStudyResources(options: {
   query: string;
   tavilyApiKey?: string;
   maxResults?: number;
+  allowServerPaidFallback?: boolean;
 }): Promise<{ resources: StudyResource[]; quotaWarning?: string }> {
-  const apiKey = options.tavilyApiKey?.trim() || process.env.TAVILY_API_KEY?.trim();
+  const allowServerPaidFallback = options.allowServerPaidFallback !== false;
+  const userKey = options.tavilyApiKey?.trim();
+  const hostKey = allowServerPaidFallback ? process.env.TAVILY_API_KEY?.trim() : '';
+  const apiKey = userKey || hostKey;
   if (!apiKey) {
-    const keylessResources = await searchKeylessWebStudyResources(options.query, options.maxResults ?? 6);
+    const keylessResources = await searchKeylessWebStudyResources(options.query, options.maxResults ?? 6, {
+      allowServerPaidFallback,
+    });
     return { resources: keylessResources };
   }
 

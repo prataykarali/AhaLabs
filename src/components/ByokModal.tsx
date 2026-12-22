@@ -96,7 +96,7 @@ export function ByokModal({ open, reason, providerHighlight, keys, onSave, onClo
               className="w-full px-3.5 py-2.5 rounded-xl space-input text-xs font-mono-tabular"
             />
             <label htmlFor="nvidia-base-url" className="block text-[11px] text-[var(--text-muted)]">
-              Base Endpoint URL
+              Base Endpoint URL (custom endpoints require administrator approval)
             </label>
             <input
               id="nvidia-base-url"

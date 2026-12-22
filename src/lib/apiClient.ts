@@ -1,5 +1,5 @@
 import type { ByokKeys } from '../shared/types';
-import { getCurrentIdToken } from './firebase';
+import { getCurrentIdToken } from './firebaseAuth';
 
 export interface QuotaFailurePayload {
   errorCode:
@@ -9,8 +9,9 @@ export interface QuotaFailurePayload {
     | 'UPSTREAM_ERROR'
     | 'INTERNAL_ERROR'
     | 'EGM_SECURITY_BLOCK'
-    | 'VALIDATION_ERROR';
-  provider?: 'nvidia' | 'tavily' | 'github';
+    | 'VALIDATION_ERROR'
+    | 'AUTH_REQUIRED';
+  provider?: 'nvidia' | 'tavily' | 'github' | 'host';
   message: string;
 }
 
@@ -24,6 +25,10 @@ export class ClientApiError extends Error {
     this.errorCode = payload.errorCode;
     this.provider = payload.provider;
     this.status = status;
+  }
+
+  get isAuthRequired(): boolean {
+    return this.errorCode === 'AUTH_REQUIRED' || this.status === 401;
   }
 
   get isByokRecoverable(): boolean {
