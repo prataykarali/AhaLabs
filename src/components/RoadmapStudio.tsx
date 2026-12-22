@@ -275,7 +275,7 @@ export function RoadmapStudio({
       } catch (err) {
         if (token !== genTokenRef.current) return;
         if (err instanceof ClientApiError && err.isByokRecoverable) {
-          onByokNeeded(err, () => void run(), err.provider || 'nvidia');
+          onByokNeeded(err, () => void run(), err.provider === 'host' ? 'nvidia' : err.provider || 'nvidia');
         } else {
           setErrorMsg(err instanceof Error ? err.message : 'Failed to generate roadmap.');
         }

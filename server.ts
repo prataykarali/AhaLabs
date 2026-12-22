@@ -24,6 +24,7 @@ import {
   sanitizeRelativeFilePath,
   sanitizeSectionLabel,
 } from './src/utils/whiteboardMath';
+import { assertHostAiAllowed, canUseHostAiQuietly } from './server/aiAccessControl';
 import { verifyFirebaseIdToken } from './server/authSecurity';
 import { synthesizeEdgeTtsBuffer } from './server/edgeTts';
 import {
@@ -52,11 +53,21 @@ const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 
 // Lightweight per-IP sliding window rate limiter
+const MAX_RATE_LIMIT_BUCKETS = 5000;
 function rateLimit(maxPerMinute: number) {
   const buckets = new Map<string, { count: number; resetAt: number }>();
   return (req: Request, res: Response, next: NextFunction) => {
     const ip = req.ip || req.socket.remoteAddress || 'local';
     const now = Date.now();
+    if (buckets.size > MAX_RATE_LIMIT_BUCKETS) {
+      for (const [key, entry] of buckets.entries()) {
+        if (now > entry.resetAt) buckets.delete(key);
+      }
+      if (buckets.size > MAX_RATE_LIMIT_BUCKETS) {
+        const oldestKey = buckets.keys().next().value;
+        if (oldestKey) buckets.delete(oldestKey);
+      }
+    }
     const existing = buckets.get(ip);
     if (!existing || now > existing.resetAt) {
       buckets.set(ip, { count: 1, resetAt: now + 60_000 });
@@ -98,7 +109,7 @@ function sendRouteError(res: Response, err: unknown) {
   }
   return res.status(500).json({
     errorCode: 'INTERNAL_ERROR',
-    message,
+    message: isProduction ? 'Unexpected server error.' : message,
   });
 }
 
@@ -271,7 +282,20 @@ NON-NEGOTIABLE WRITING & PEDAGOGY RULES (LIKE AHABOARD.AI):
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), payment=(), microphone=(self)');
+    next();
+  });
+  // Most API responses are specific to a user or request. Public media opts in to caching below.
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   app.use(express.json({ limit: '16mb' }));
 
   // 1. Health check
@@ -285,7 +309,7 @@ async function startServer() {
   });
 
   // 2. Auth session check
-  app.get('/api/auth/session', async (req, res) => {
+  app.get('/api/auth/session', rateLimit(60), async (req, res) => {
     const token = req.header('x-firebase-id-token')?.trim();
     if (!token) {
       return res.json({ authenticated: false, message: 'Sign in with Google to enable cloud sync.' });
@@ -352,11 +376,18 @@ async function startServer() {
       if (!fileName || !base64Data) {
         return res.status(400).json({ errorCode: 'VALIDATION_ERROR', message: 'Missing fileName or file content.' });
       }
+      const nvidiaCtx = getNvidiaCtx(req);
+      const isImageUpload =
+        /\.(png|jpe?g|webp)$/i.test(fileName) || Boolean(mimeType?.startsWith('image/'));
+      const allowServerPaidOcr = isImageUpload
+        ? await canUseHostAiQuietly(req, { hasByokKey: Boolean(nvidiaCtx.apiKey) })
+        : false;
       const attachment = await processUploadedAttachment({
         fileName,
         mimeType: mimeType || 'application/octet-stream',
         base64Data,
-        ctx: getNvidiaCtx(req),
+        ctx: nvidiaCtx,
+        allowServerPaidOcr,
       });
       res.json({ ok: true, attachment });
     } catch (err) {
@@ -375,7 +406,10 @@ async function startServer() {
       if (!audit.safe) {
         return res.status(400).json({ errorCode: 'EGM_SECURITY_BLOCK', message: audit.reason });
       }
-      const info = await fetchKeylessTopicInfo(topic.trim());
+      const allowServerPaidFallback = await canUseHostAiQuietly(req, {
+        hasByokKey: Boolean(getNvidiaCtx(req).apiKey),
+      });
+      const info = await fetchKeylessTopicInfo(topic.trim(), { allowServerPaidFallback });
       res.json({ info });
     } catch (err) {
       sendRouteError(res, err);
@@ -385,6 +419,8 @@ async function startServer() {
   // 7. Whiteboard Lecture Generation (Full 1400x840 Left-to-Right + Live Web Diagrams + MCQ Checkpoints)
   app.post('/api/tutor/lesson', rateLimit(30), async (req, res) => {
     try {
+      const nvidiaCtx = getNvidiaCtx(req);
+      await assertHostAiAllowed(req, { hasByokKey: Boolean(nvidiaCtx.apiKey) });
       const {
         mode = 'topic',
         lectureDepth = 'auto',
@@ -606,6 +642,8 @@ Return STRICT JSON matching this exact shape:
   // 8. Expand Whiteboard Sections progressively (with live web images & varied visuals)
   app.post('/api/tutor/lesson/expand', rateLimit(30), async (req, res) => {
     try {
+      const nvidiaCtx = getNvidiaCtx(req);
+      await assertHostAiAllowed(req, { hasByokKey: Boolean(nvidiaCtx.apiKey) });
       const { lesson, chapterIndex = 1 } = req.body as {
         lesson?: WhiteboardLesson;
         chapterIndex?: number;
@@ -773,6 +811,9 @@ Return STRICT JSON:
       };
 
       let generatedStep: Partial<BoardStep> = fallbackStep;
+      const nvidiaCtx = getNvidiaCtx(req);
+      const canEnhanceWithAi = await canUseHostAiQuietly(req, { hasByokKey: Boolean(nvidiaCtx.apiKey) });
+      if (canEnhanceWithAi) {
       try {
         const { data } = await callSmartAiJson<{ step?: Partial<BoardStep> }>({
           role: 'tutor_fast',
@@ -810,6 +851,7 @@ Return STRICT JSON:
       } catch {
         // Deterministic remediation fallback already populated
       }
+      }
 
       const [cleaned] = sanitizeSteps([generatedStep], 'Step-Below Remediation', [], 0);
       delete cleaned.checkpointQuizId;
@@ -824,6 +866,8 @@ Return STRICT JSON:
   // 9. Mid-lecture Student Interrupt & Visual Clarification
   app.post('/api/tutor/interrupt', rateLimit(40), async (req, res) => {
     try {
+      const nvidiaCtx = getNvidiaCtx(req);
+      await assertHostAiAllowed(req, { hasByokKey: Boolean(nvidiaCtx.apiKey) });
       const { lesson, studentQuestion, currentStepIndex = 0 } = req.body as {
         lesson?: WhiteboardLesson;
         studentQuestion?: string;
@@ -899,7 +943,7 @@ Return STRICT JSON:
         res.setHeader('Cache-Control', 'no-store');
         return res.send(mp3);
       } catch {
-        if (isGeminiConfigured()) {
+        if (isGeminiConfigured() && (await canUseHostAiQuietly(req))) {
           const wav = await synthesizeGeminiTtsWav(cleanText, language);
           res.setHeader('Content-Type', 'audio/wav');
           res.setHeader('Cache-Control', 'no-store');
@@ -916,6 +960,8 @@ Return STRICT JSON:
   // 11. Roadmap Architect Chat (Interactive 3-question tailoring)
   app.post('/api/roadmap/create-chat', rateLimit(40), async (req, res) => {
     try {
+      const nvidiaCtx = getNvidiaCtx(req);
+      await assertHostAiAllowed(req, { hasByokKey: Boolean(nvidiaCtx.apiKey) });
       const { topic, planMode = 'course_x_project', messages = [], attachmentText } = req.body as {
         topic?: string;
         planMode?: RoadmapPlanMode;
@@ -993,6 +1039,9 @@ Return JSON:
   // 12. Roadmap Generation (Works with Gemini + Live Google Search Resources — ZERO Scrapling or Tavily key required!)
   app.post('/api/roadmap/generate', rateLimit(25), async (req, res) => {
     try {
+      const nvidiaCtx = getNvidiaCtx(req);
+      const tavilyKey = req.header('x-user-tavily-key')?.trim();
+      await assertHostAiAllowed(req, { hasByokKey: Boolean(nvidiaCtx.apiKey) });
       const {
         goal,
         planMode = 'course_x_project',
@@ -1024,7 +1073,6 @@ Return JSON:
         return res.status(400).json({ errorCode: 'EGM_SECURITY_BLOCK', message: audit.reason });
       }
 
-      const tavilyKey = req.header('x-user-tavily-key')?.trim();
       const targetProjects = planMode === 'single_project' ? 1 : Math.max(2, Math.min(3, projectCount));
 
       // Run live grounded study search (capped at 4s) + AI roadmap architecting in parallel!
@@ -1189,6 +1237,8 @@ Return STRICT JSON:
   // 12b. NextWork-Style Split-Screen AI Copilot Chat (Answers, Quizzes & Coaches on Active Roadmap/Project)
   app.post('/api/roadmap/copilot-chat', rateLimit(50), async (req, res) => {
     try {
+      const nvidiaCtx = getNvidiaCtx(req);
+      await assertHostAiAllowed(req, { hasByokKey: Boolean(nvidiaCtx.apiKey) });
       const {
         roadmapTitle,
         roadmapGoal,
@@ -1252,6 +1302,8 @@ Respond helpfully to the learner's latest message:`,
   // 13. Roadmap Starter Scaffold (EGM-audited inputs & scaffold output)
   app.post('/api/roadmap/scaffold', rateLimit(20), async (req, res) => {
     try {
+      const nvidiaCtx = getNvidiaCtx(req);
+      await assertHostAiAllowed(req, { hasByokKey: Boolean(nvidiaCtx.apiKey) });
       const { projectTitle, summary, techStack = [] } = req.body as {
         projectTitle?: string;
         summary?: string;
@@ -1391,12 +1443,15 @@ Return JSON: { "files": [{ "path": "README.md", "language": "markdown", "content
         return res.status(400).json({ errorCode: 'EGM_SECURITY_BLOCK', message: audit.reason });
       }
 
-      const info = await fetchKeylessTopicInfo(topic.trim());
+      const nvidiaCtx = getNvidiaCtx(req);
+      const allowHostAi = await canUseHostAiQuietly(req, { hasByokKey: Boolean(nvidiaCtx.apiKey) });
+      const info = await fetchKeylessTopicInfo(topic.trim(), { allowServerPaidFallback: allowHostAi });
       const cleanKeywords = info.keywords || extractTopicKeywords(topic.trim()) || topic.trim();
       const codeMatch = topic.match(/\b([A-Z]{2,5}[-\s]?\d{3,4}[A-Z]?)\b/i);
       const fallbackCode = codeMatch ? codeMatch[1].toUpperCase() : 'STUDY-101';
 
       let extracted: { title?: string; code?: string; topics?: string[]; traps?: string[] } | null = null;
+      if (allowHostAi) {
       try {
         const { data } = await callSmartAiJson<{ title?: string; code?: string; topics?: string[]; traps?: string[] }>({
           role: 'tutor_fast',
@@ -1412,6 +1467,7 @@ Return JSON: { "title": "...", "code": "${fallbackCode}", "topics": ["5 to 7 tes
         extracted = data;
       } catch {
         extracted = null;
+      }
       }
 
       const course: CollegeCourse = {
@@ -1445,8 +1501,10 @@ Return JSON: { "title": "...", "code": "${fallbackCode}", "topics": ["5 to 7 tes
       if (!url?.trim()) {
         return res.status(400).json({ message: 'Please enter a public course or syllabus URL.' });
       }
-      const scraped = await adaptiveScrapeUrl(url.trim());
-      const parsed = await scrapeGraphExtractSyllabus(scraped, getNvidiaCtx(req));
+      const nvidiaCtx = getNvidiaCtx(req);
+      const allowHostAi = await canUseHostAiQuietly(req, { hasByokKey: Boolean(nvidiaCtx.apiKey) });
+      const scraped = await adaptiveScrapeUrl(url.trim(), { allowServerPaidFallback: allowHostAi });
+      const parsed = await scrapeGraphExtractSyllabus(scraped, nvidiaCtx, { allowServerPaidFallback: allowHostAi });
       const egmAudit = {
         safe: true,
         checksRun: ['ssrf-private-ip-dns-check', 'untrusted-data-isolation', 'prompt-injection-scan'],
@@ -1471,6 +1529,8 @@ Return JSON: { "title": "...", "code": "${fallbackCode}", "topics": ["5 to 7 tes
 
   app.post('/api/college/parse-syllabus', rateLimit(25), async (req, res) => {
     try {
+      const nvidiaCtx = getNvidiaCtx(req);
+      await assertHostAiAllowed(req, { hasByokKey: Boolean(nvidiaCtx.apiKey) });
       const { rawText, text, fileName = 'Uploaded Syllabus' } = req.body as {
         rawText?: string;
         text?: string;
@@ -1516,7 +1576,7 @@ Return JSON: { "title": "...", "code": "CS 101", "topics": ["up to 8"], "traps":
     }
   });
 
-  app.post('/api/college/moodle', async (req, res) => {
+  app.post('/api/college/moodle', rateLimit(25), async (req, res) => {
     const body = req.body as { siteUrl?: string; moodleUrl?: string; token?: string };
     const targetSiteUrl = stripDangerousControlChars(body.siteUrl || body.moodleUrl || '').trim();
     const token = stripDangerousControlChars(body.token || '').trim();
@@ -1563,7 +1623,7 @@ Return JSON: { "title": "...", "code": "CS 101", "topics": ["up to 8"], "traps":
     }
   });
 
-  app.post('/api/college/ics', async (req, res) => {
+  app.post('/api/college/ics', rateLimit(25), async (req, res) => {
     try {
       const { icsUrl, icsText, icsContent, courseTitle = 'College Calendar Schedule', courseCode = 'CAL-ICS' } = req.body as {
         icsUrl?: string;
@@ -1618,9 +1678,9 @@ Return JSON: { "title": "...", "code": "CS 101", "topics": ["up to 8"], "traps":
   });
 
   // 16. MCP Server Routes
-  app.post('/api/mcp/sync', handleMcpSync);
-  app.get('/api/mcp/workspace', handleGetWorkspaceState);
-  app.post('/api/mcp', handleMcpRpc);
+  app.post('/api/mcp/sync', rateLimit(60), handleMcpSync);
+  app.get('/api/mcp/workspace', rateLimit(60), handleGetWorkspaceState);
+  app.post('/api/mcp', rateLimit(60), handleMcpRpc);
 
   // 17. Vite Dev Middleware / Production Static Assets
   if (!isProduction) {
@@ -1632,13 +1692,9 @@ Return JSON: { "title": "...", "code": "CS 101", "topics": ["up to 8"], "traps":
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      const indexFile = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
-      } else {
-        res.status(404).send('Build output missing.');
-      }
+    // The browser app uses query parameters on /, not path-based routes.
+    app.use((_req, res) => {
+      res.status(404).type('text').send('Not found.');
     });
   }
 

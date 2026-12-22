@@ -1,14 +1,14 @@
 import { assertSafeExternalUrl } from './urlSecurity';
 
 export class ApiQuotaError extends Error {
-  errorCode: 'QUOTA_EXCEEDED' | 'INVALID_KEY' | 'MISSING_KEY' | 'UPSTREAM_ERROR';
-  provider: 'nvidia' | 'tavily' | 'github';
+  errorCode: 'QUOTA_EXCEEDED' | 'INVALID_KEY' | 'MISSING_KEY' | 'UPSTREAM_ERROR' | 'AUTH_REQUIRED';
+  provider: 'nvidia' | 'tavily' | 'github' | 'host';
   status: number;
 
   constructor(
     message: string,
-    errorCode: 'QUOTA_EXCEEDED' | 'INVALID_KEY' | 'MISSING_KEY' | 'UPSTREAM_ERROR',
-    provider: 'nvidia' | 'tavily' | 'github',
+    errorCode: 'QUOTA_EXCEEDED' | 'INVALID_KEY' | 'MISSING_KEY' | 'UPSTREAM_ERROR' | 'AUTH_REQUIRED',
+    provider: 'nvidia' | 'tavily' | 'github' | 'host',
     status: number
   ) {
     super(message);
@@ -30,6 +30,18 @@ export interface NvidiaRequestContext {
 export type NvidiaRole = 'tutor_fast' | 'tutor_expand' | 'vision_ocr' | 'roadmap_architect' | 'egm_goldfish';
 
 const DEFAULT_NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
+
+function normalizeBaseUrl(value: string): string | undefined {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || value.includes('?') || value.includes('#')) {
+      return undefined;
+    }
+    return url.href.replace(/\/+$/, '');
+  } catch {
+    return undefined;
+  }
+}
 
 interface ModelCandidate {
   id: string;
@@ -69,18 +81,20 @@ const MODEL_PRIORITY: Record<NvidiaRole, ModelCandidate[]> = {
 let cachedLiveModels: { fetchedAt: number; ids: string[] } | null = null;
 
 async function fetchLiveCatalogFallbacks(baseUrl: string, apiKey: string, role: NvidiaRole): Promise<ModelCandidate[]> {
-  if (cachedLiveModels && Date.now() - cachedLiveModels.fetchedAt < 10 * 60_000) {
+  const isDefaultProvider = baseUrl === DEFAULT_NVIDIA_BASE_URL;
+  if (isDefaultProvider && cachedLiveModels && Date.now() - cachedLiveModels.fetchedAt < 10 * 60_000) {
     return rankCatalogModels(cachedLiveModels.ids, role);
   }
   try {
     const res = await fetch(`${baseUrl}/models`, {
+      redirect: 'manual',
       headers: { Authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(3500),
     });
     if (!res.ok) return [];
     const data = (await res.json()) as { data?: Array<{ id?: string; model_type?: string }> };
     const ids = (data.data ?? []).map((m) => m.id).filter((id): id is string => Boolean(id));
-    cachedLiveModels = { fetchedAt: Date.now(), ids };
+    if (isDefaultProvider) cachedLiveModels = { fetchedAt: Date.now(), ids };
     return rankCatalogModels(ids, role);
   } catch {
     return [];
@@ -117,8 +131,21 @@ export function resolveNvidiaCredentials(ctx?: NvidiaRequestContext): {
   const userKey = ctx?.apiKey?.trim();
   const hostKey = process.env.NVIDIA_API_KEY?.trim();
   const customBaseUrl = ctx?.baseUrl?.trim();
+  const baseUrl = customBaseUrl ? normalizeBaseUrl(customBaseUrl) : DEFAULT_NVIDIA_BASE_URL;
 
-  if (customBaseUrl && customBaseUrl.replace(/\/$/, '') !== DEFAULT_NVIDIA_BASE_URL && !userKey) {
+  if (baseUrl !== DEFAULT_NVIDIA_BASE_URL) {
+    const allowed = (process.env.NVIDIA_ALLOWED_BASE_URLS ?? '').split(',');
+    if (!baseUrl || !allowed.some((entry) => normalizeBaseUrl(entry.trim()) === baseUrl)) {
+      throw new ApiQuotaError(
+        'This custom endpoint is not approved. Use the default NVIDIA endpoint or ask the site administrator to approve it.',
+        'UPSTREAM_ERROR',
+        'nvidia',
+        403
+      );
+    }
+  }
+
+  if (baseUrl !== DEFAULT_NVIDIA_BASE_URL && !userKey) {
     throw new ApiQuotaError(
       'Custom OpenAI-compatible base URL requires your own API key.',
       'MISSING_KEY',
@@ -128,7 +155,6 @@ export function resolveNvidiaCredentials(ctx?: NvidiaRequestContext): {
   }
 
   const apiKey = userKey || hostKey || '';
-  const baseUrl = (customBaseUrl || DEFAULT_NVIDIA_BASE_URL).replace(/\/$/, '');
 
   if (!apiKey) {
     throw new ApiQuotaError(

@@ -376,7 +376,7 @@ export async function handleMcpRpc(req: Request, res: Response) {
 
       if (toolName === 'scrape_college_syllabus') {
         const url = stripDangerousControlChars(String(args.url ?? ''));
-        const scraped = await adaptiveScrapeUrl(url);
+        const scraped = await adaptiveScrapeUrl(url, { allowServerPaidFallback: false });
         return res.json({
           jsonrpc: '2.0',
           id,
@@ -396,7 +396,11 @@ export async function handleMcpRpc(req: Request, res: Response) {
           throw new Error(queryAudit.reason || 'Blocked unsafe discovery query.');
         }
         const tavilyKey = req.header('x-user-tavily-key') || undefined;
-        const result = await searchTavilyStudyResources({ query, tavilyApiKey: tavilyKey });
+        const result = await searchTavilyStudyResources({
+          query,
+          tavilyApiKey: tavilyKey,
+          allowServerPaidFallback: false,
+        });
         return res.json({
           jsonrpc: '2.0',
           id,

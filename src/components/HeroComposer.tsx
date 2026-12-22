@@ -195,11 +195,11 @@ export function HeroComposer({
             Visual AI Pedagogy · Live Stopwatch · Parallel Roadmaps
           </p>
           <h1 className="font-display font-bold tracking-tight text-balance text-3xl sm:text-5xl md:text-[3.4rem] leading-[1.06] text-[var(--text-ink)]">
-            Visual Learning,{' '}
-            <span className="italic font-normal highlighter-mark">Animated Live</span>
+            AI whiteboard tutor,{' '}
+            <span className="italic font-normal highlighter-mark">drawn live</span>
           </h1>
           <p className="text-xs sm:text-base text-[var(--text-ink)] opacity-90 max-w-2xl mx-auto leading-snug font-medium">
-            Launches in under 15 seconds — drawing 1400×840 diagrams, math curves, and web visuals while neural voice pauses cleanly for interactive MCQs.
+            Follow diagrams, equations, and worked examples as the tutor draws them. Pause for a quiz or switch to your own scratchpad.
           </p>
         </div>
 
@@ -437,8 +437,8 @@ export function HeroComposer({
               01 · Full-Canvas Pedagogy &amp; Separate Scratchpad
             </p>
             <h2 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-balance leading-tight">
-              Left-to-right 1400×840 visual explanations in{' '}
-              <span className="italic font-normal text-[var(--accent-cobalt)]">under 15 seconds</span>
+              See the explanation take shape{' '}
+              <span className="italic font-normal text-[var(--accent-cobalt)]">step by step</span>
             </h2>
             <p className="text-sm sm:text-base text-[var(--text-ink)] opacity-90 max-w-2xl mx-auto font-medium">
               Sketches crisp equations, geometry diagrams, physics objects, and plots across the full board while streaming echo-free neural voice.
@@ -577,8 +577,8 @@ export function HeroComposer({
             {[
               {
                 icon: Sparkles,
-                title: 'Sub-15s Launch',
-                body: 'Stage-1 diagrams & neural audio start right away.',
+                title: 'Try a sample lesson',
+                body: 'Open the computer vision board without signing in.',
                 color: 'text-[var(--accent-amber)]',
               },
               {

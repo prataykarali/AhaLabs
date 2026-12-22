@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { Moon, ShieldCheck, Sun } from 'lucide-react';
 import type {
@@ -20,38 +20,32 @@ import {
   loadStoredByokKeys,
   persistByokKeys,
 } from './lib/apiClient';
-import {
-  ensureUserProfile,
-  loadBoardsFromCloud,
-  loadCoursesFromCloud,
-  loadRoadmapsFromCloud,
-  loadScratchpadsFromCloud,
-  saveBoardToCloud,
-  saveCourseToCloud,
-  saveRoadmapToCloud,
-  saveScratchpadToCloud,
-  signInWithGoogle,
-  signOutUser,
-  subscribeToAuth,
-} from './lib/firebase';
+import { signInWithGoogle, signOutUser, subscribeToAuth } from './lib/firebaseAuth';
 import { SAMPLE_LESSONS } from './data/demoPresets';
 import { generateCryptoMcpToken } from './utils/whiteboardMath';
 import { AnimatedCursor } from './components/AnimatedCursor';
 import { AstroMascot } from './components/AstroMascot';
 import { AuthModal } from './components/AuthModal';
 import { ByokModal } from './components/ByokModal';
-import { CollegeMcpHub } from './components/CollegeMcpHub';
-import { HeroComposer } from './components/HeroComposer';
 import { PreppingScreen } from './components/PreppingScreen';
-import { RoadmapStudio } from './components/RoadmapStudio';
 import { SpaceBackdrop } from './components/SpaceBackdrop';
-import { WhiteboardStage } from './components/WhiteboardStage';
+
+const CollegeMcpHub = lazy(() => import('./components/CollegeMcpHub').then(({ CollegeMcpHub }) => ({ default: CollegeMcpHub })));
+const HeroComposer = lazy(() => import('./components/HeroComposer').then(({ HeroComposer }) => ({ default: HeroComposer })));
+const RoadmapStudio = lazy(() => import('./components/RoadmapStudio').then(({ RoadmapStudio }) => ({ default: RoadmapStudio })));
+const WhiteboardStage = lazy(() => import('./components/WhiteboardStage').then(({ WhiteboardStage }) => ({ default: WhiteboardStage })));
+const loadCloudStorage = () => import('./lib/firebase');
 
 type AppView = 'home' | 'board' | 'college' | 'roadmaps' | 'vscode';
 type ThemeMode = 'dark' | 'light';
 
 const LOCAL_STATE_KEY = 'ahaboard_workspace_v2';
 const THEME_STORAGE_KEY = 'ahaboard_theme_v1';
+const WHITEBOARD_DEMO = 'whiteboard';
+
+function createSampleLesson(sampleIndex = 0): WhiteboardLesson {
+  return structuredClone(SAMPLE_LESSONS[sampleIndex] ?? SAMPLE_LESSONS[0]);
+}
 
 interface LocalWorkspaceSnapshot {
   boards: WhiteboardLesson[];
@@ -90,14 +84,17 @@ function loadInitialTheme(): ThemeMode {
 
 export default function App() {
   const initialLocal = useRef<LocalWorkspaceSnapshot>(loadLocalWorkspace());
+  const [openSharedDemo, setOpenSharedDemo] = useState(
+    () => new URLSearchParams(window.location.search).get('demo') === WHITEBOARD_DEMO
+  );
 
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
-  const [view, setView] = useState<AppView>('home');
+  const [view, setView] = useState<AppView>(() => openSharedDemo ? 'board' : 'home');
   const [mode, setMode] = useState<LessonMode>('topic');
   const [boards, setBoards] = useState<WhiteboardLesson[]>(initialLocal.current.boards);
   const [scratchpads, setScratchpads] = useState<Record<string, UserScratchpad>>(initialLocal.current.scratchpads);
   const [activeLesson, setActiveLesson] = useState<WhiteboardLesson | null>(
-    initialLocal.current.boards[0] ?? null
+    () => openSharedDemo ? createSampleLesson() : initialLocal.current.boards[0] ?? null
   );
   const [courses, setCourses] = useState<CollegeCourse[]>(initialLocal.current.courses);
   const [roadmap, setRoadmap] = useState<RoadmapPlan | null>(initialLocal.current.roadmap);
@@ -192,7 +189,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let restoreVersion = 0;
     const unsub = subscribeToAuth(async (nextUser) => {
+      const version = ++restoreVersion;
       setUser(nextUser);
       if (!nextUser) {
         setServerSession({ authenticated: false });
@@ -202,13 +201,17 @@ export default function App() {
       emitMascotReaction('Signed In', `Welcome back, ${nextUser.displayName?.split(' ')[0] || 'Student'}! Cloud Sync active.`, 'celebrate');
       void verifyServerAuthSession();
       try {
-        await ensureUserProfile(nextUser, mcpToken);
+        const cloud = await loadCloudStorage();
+        if (version !== restoreVersion) return;
+        await cloud.ensureUserProfile(nextUser, mcpToken);
+        if (version !== restoreVersion) return;
         const [cloudBoards, cloudPads, cloudCourses, cloudRoadmaps] = await Promise.all([
-          loadBoardsFromCloud(nextUser),
-          loadScratchpadsFromCloud(nextUser),
-          loadCoursesFromCloud(nextUser),
-          loadRoadmapsFromCloud(nextUser),
+          cloud.loadBoardsFromCloud(nextUser),
+          cloud.loadScratchpadsFromCloud(nextUser),
+          cloud.loadCoursesFromCloud(nextUser),
+          cloud.loadRoadmapsFromCloud(nextUser),
         ]);
+        if (version !== restoreVersion) return;
         if (cloudBoards.length > 0) {
           setBoards(cloudBoards);
           setActiveLesson((prev) => prev ?? cloudBoards[0]);
@@ -226,11 +229,22 @@ export default function App() {
         console.warn('Firestore cloud load notice:', err);
       }
     });
-    return unsub;
+    return () => {
+      restoreVersion++;
+      unsub();
+    };
   }, [mcpToken, emitMascotReaction, verifyServerAuthSession]);
 
   const navigate = (nextView: AppView) => {
     const apply = () => {
+      if (nextView !== 'board') {
+        setOpenSharedDemo(false);
+        const url = new URL(window.location.href);
+        if (url.searchParams.get('demo') === WHITEBOARD_DEMO) {
+          url.searchParams.delete('demo');
+          window.history.replaceState(window.history.state, '', url);
+        }
+      }
       setView(nextView);
       window.scrollTo(0, 0);
     };
@@ -248,7 +262,8 @@ export default function App() {
     highlight?: 'nvidia' | 'tavily' | 'github'
   ) => {
     setByokReason(err.message);
-    setByokHighlight(highlight ?? err.provider ?? 'nvidia');
+    const fallbackHighlight = err.provider === 'host' ? 'nvidia' : err.provider;
+    setByokHighlight(highlight ?? fallbackHighlight ?? 'nvidia');
     setPendingRetry(() => retry);
     setByokOpen(true);
     emitMascotReaction('API Key Needed', err.message, 'warning');
@@ -292,7 +307,7 @@ export default function App() {
   const handleUpdateLesson = (updated: WhiteboardLesson) => {
     setActiveLesson(updated);
     setBoards((prev) => [updated, ...prev.filter((b) => b.id !== updated.id)].slice(0, 15));
-    if (user) void saveBoardToCloud(user, updated).catch(() => {});
+    if (user) void loadCloudStorage().then((cloud) => cloud.saveBoardToCloud(user, updated)).catch(() => {});
   };
 
   const handleUpdateScratchpad = (lessonId: string, lessonTitle: string, annotations: BoardAnnotation[]) => {
@@ -304,7 +319,7 @@ export default function App() {
       updatedAt: new Date().toISOString(),
     };
     setScratchpads((prev) => ({ ...prev, [lessonId]: nextPad }));
-    if (user) void saveScratchpadToCloud(user, nextPad).catch(() => {});
+    if (user) void loadCloudStorage().then((cloud) => cloud.saveScratchpadToCloud(user, nextPad)).catch(() => {});
   };
 
   const handleStartLesson = async (payload: {
@@ -334,7 +349,7 @@ export default function App() {
         if (token !== lessonGenTokenRef.current) return;
         setActiveLesson(res.lesson);
         setBoards((prev) => [res.lesson, ...prev.filter((b) => b.id !== res.lesson.id)].slice(0, 15));
-        if (user) void saveBoardToCloud(user, res.lesson).catch(() => {});
+        if (user) void loadCloudStorage().then((cloud) => cloud.saveBoardToCloud(user, res.lesson)).catch(() => {});
         // Keep the warm-ivory Pre-Lecture Ready Card open with "Continue" unlocked!
         setPendingReadyLesson(res.lesson);
         emitMascotReaction(
@@ -344,7 +359,11 @@ export default function App() {
         );
       } catch (err) {
         if (token !== lessonGenTokenRef.current) return;
-        if (err instanceof ClientApiError && err.isByokRecoverable) {
+        if (err instanceof ClientApiError && err.isAuthRequired) {
+          setComposerError(err.message);
+          setAuthOpen(true);
+          emitMascotReaction('Sign in to generate', err.message, 'warning');
+        } else if (err instanceof ClientApiError && err.isByokRecoverable) {
           handleByokNeeded(err, () => void run(), 'nvidia');
         } else {
           const msg = err instanceof Error ? err.message : 'Unable to start whiteboard lesson.';
@@ -368,9 +387,7 @@ export default function App() {
   };
 
   const handleOpenSampleLesson = (sampleIndex = 0) => {
-    const sample = SAMPLE_LESSONS[sampleIndex] ?? SAMPLE_LESSONS[0];
-    const cloned: WhiteboardLesson = JSON.parse(JSON.stringify(sample)) as WhiteboardLesson;
-    // Give each launch a fresh unique suffix if re-opened so key resets cleanly
+    const cloned = createSampleLesson(sampleIndex);
     setActiveLesson(cloned);
     setBoards((prev) => [cloned, ...prev.filter((b) => b.id !== cloned.id)].slice(0, 15));
     navigate('board');
@@ -383,7 +400,7 @@ export default function App() {
 
   const handleAddCourse = (course: CollegeCourse) => {
     setCourses((prev) => [course, ...prev.filter((c) => c.id !== course.id)]);
-    if (user) void saveCourseToCloud(user, course).catch(() => {});
+    if (user) void loadCloudStorage().then((cloud) => cloud.saveCourseToCloud(user, course)).catch(() => {});
   };
 
   const handleLaunchCramBoard = async (course: CollegeCourse, focusTopic?: string) => {
@@ -400,7 +417,7 @@ export default function App() {
 
   const handleSetRoadmap = (next: RoadmapPlan) => {
     setRoadmap(next);
-    if (user) void saveRoadmapToCloud(user, next).catch(() => {});
+    if (user) void loadCloudStorage().then((cloud) => cloud.saveRoadmapToCloud(user, next)).catch(() => {});
   };
 
   const handleTeachMilestoneOnBoard = async (boardPrompt: string) => {
@@ -563,7 +580,7 @@ export default function App() {
           />
         )}
 
-        <>
+        <Suspense fallback={<p role="status" className="p-6 text-sm text-[var(--text-muted)]">Loading workspace…</p>}>
         {view === 'home' && (
           <HeroComposer
             mode={mode}
@@ -597,6 +614,7 @@ export default function App() {
           <WhiteboardStage
             key={activeLesson.id}
             lesson={activeLesson}
+            initialAudioEnabled={!openSharedDemo}
             scratchpadAnnotations={activeScratchpad.annotations}
             byok={byok}
             onUpdateLesson={handleUpdateLesson}
@@ -637,7 +655,7 @@ export default function App() {
             onMascotReact={emitMascotReaction}
           />
         )}
-          </>
+        </Suspense>
       </main>
 
       {!isFullScreenBoard && (
