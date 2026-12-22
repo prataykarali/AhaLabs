@@ -103,8 +103,8 @@ const ESSENCE_ORBS = [
   {
     id: 'roadmaps',
     title: 'Course × Project',
-    subtitle: 'NextWork Studio',
-    detail: 'Side projects or multi-course roadmaps with VS Code & video study guides.',
+    subtitle: 'Owlet Roadmaps',
+    detail: 'Side projects or multi-course roadmaps with study guides and VS Code MCP.',
     image: '/src/assets/images/pixar_roadmaps_treehouse_1797423984322.jpg',
     tint: 'from-rose-400/35 via-purple-900/20 to-[#221d3b]/80',
     ringColor: 'border-[var(--accent-coral)]/80',
@@ -129,6 +129,7 @@ export function HeroComposer({
   const [language, setLanguage] = useState('English');
   const [lectureDepth, setLectureDepth] = useState<LectureDepth>('auto');
   const [autoLaunch, setAutoLaunch] = useState(false);
+  const [showMobileOptions, setShowMobileOptions] = useState(false);
   const [attachment, setAttachment] = useState<{
     name: string;
     text?: string;
@@ -189,32 +190,59 @@ export function HeroComposer({
   return (
     <AppleScrollyCanvas frameSet="home" chapters={HOME_CHAPTERS}>
       {/* BEAT 1: Open-Air Pixar Tutor Scene — Unboxed Headline Top, Clear Tutor Center, Sleek Sheer Dock Bottom */}
-      <section className="min-h-[calc(100dvh-4.25rem)] flex flex-col justify-between max-w-6xl mx-auto px-4 md:px-8 pt-3 sm:pt-5 pb-16 sm:pb-5">
-        <div className="text-center space-y-1.5 max-w-3xl mx-auto hero-open-text">
-          <p className="font-mono-tabular text-[11px] font-semibold uppercase tracking-[0.24em] text-[var(--accent-cobalt)]">
-            Visual AI Pedagogy · Live Stopwatch · Parallel Roadmaps
+      <section className="min-h-[calc(100dvh-4.25rem)] flex flex-col justify-between max-w-6xl mx-auto px-4 md:px-8 pt-4 sm:pt-6 pb-10 sm:pb-6">
+        <div className="text-center space-y-3 max-w-3xl mx-auto hero-open-text">
+          <p className="font-mono-tabular text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent-cobalt)]">
+            Owlet Studio · See a diagram → answer a quiz → plan the next step
           </p>
           <h1 className="font-display font-bold tracking-tight text-balance text-3xl sm:text-5xl md:text-[3.4rem] leading-[1.06] text-[var(--text-ink)]">
             AI whiteboard tutor,{' '}
             <span className="italic font-normal highlighter-mark">drawn live</span>
           </h1>
-          <p className="text-xs sm:text-base text-[var(--text-ink)] opacity-90 max-w-2xl mx-auto leading-snug font-medium">
-            Follow diagrams, equations, and worked examples as the tutor draws them. Pause for a quiz or switch to your own scratchpad.
+          <p className="text-sm sm:text-base text-[var(--text-ink)] opacity-90 max-w-2xl mx-auto leading-relaxed font-medium">
+            Watch ideas unfold step by step, check your understanding with quizzes, and turn any syllabus or project goal into a plan.
           </p>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            <button
+              type="button"
+              data-testid="open-sample-board"
+              onClick={() => onOpenSampleLesson(0)}
+              className="inline-flex items-center justify-center gap-2 px-5 min-h-[44px] rounded-xl bg-[var(--accent-gold)] text-[#1a1612] text-sm font-bold hover:brightness-105 transition-all shadow-md"
+            >
+              <Play className="w-4 h-4 shrink-0" />
+              Try Sample Whiteboard
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('roadmaps')}
+              className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] rounded-xl space-pill-btn text-xs sm:text-sm font-semibold"
+            >
+              <Compass className="w-4 h-4 text-[var(--accent-amber)] shrink-0" />
+              Roadmaps
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('college')}
+              className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] rounded-xl space-pill-btn text-xs sm:text-sm font-semibold"
+            >
+              <BookOpen className="w-4 h-4 text-[var(--accent-cobalt)] shrink-0" />
+              College
+            </button>
+          </div>
         </div>
 
-        {/* Open Center Breathing Zone so the Pixar Tutor & Easel stay clearly visible */}
-        <div className="min-h-[6dvh] sm:min-h-[14dvh] pointer-events-none" aria-hidden="true" />
+        {/* Open Center Breathing Zone so the Owl Tutor backdrop stays clearly visible on larger screens */}
+        <div className="min-h-[4dvh] sm:min-h-[12dvh] pointer-events-none" aria-hidden="true" />
 
-        {/* Clean, Minimal Sheer Composer Dock with Tactile Topic / Exam Prep / Homework Mode Cards */}
+        {/* Clean, Minimal Sheer Composer Dock */}
         <div className="sheer-dock rounded-3xl p-4 sm:p-5 max-w-3xl mx-auto w-full space-y-3">
           <form onSubmit={handleSubmit} className="space-y-3">
-            {/* Three Clean Mode Options Directly Above Prompt (Matches User Reference!) */}
+            {/* Three Clean Mode Options Directly Above Prompt */}
             <div
               role="radiogroup"
               aria-label="Teaching mode"
               data-testid="home-mode-options"
-              className="grid grid-cols-3 gap-2.5 sm:gap-3"
+              className="grid grid-cols-3 gap-2 sm:gap-3"
             >
               {(
                 [
@@ -232,13 +260,13 @@ export function HeroComposer({
                     aria-checked={active}
                     data-testid={`mode-option-${id}`}
                     onClick={() => onModeChange(id)}
-                    className={`flex items-center justify-center gap-2 py-2.5 sm:py-3 px-3 rounded-2xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
+                    className={`flex items-center justify-center gap-1.5 sm:gap-2 min-h-[44px] px-1.5 sm:px-3 rounded-2xl text-[11px] sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
                       active
                         ? 'bg-[#FEF9C3] text-[#1A1F36] border-2 border-[#1A1F36] shadow-[0_3px_0_#1A1F36] -translate-y-[1px]'
                         : 'bg-[#FFFDF7]/95 text-[#1E293B] border border-[#E5DEC9] hover:bg-[#FFFBEB] hover:border-[#CBD5E1]'
                     }`}
                   >
-                    <Icon className="w-4 h-4 shrink-0 text-[#1A1F36]" />
+                    <Icon className="hidden sm:block w-4 h-4 shrink-0 text-[#1A1F36]" />
                     <span>{label}</span>
                   </button>
                 );
@@ -258,25 +286,38 @@ export function HeroComposer({
               }}
               placeholder={
                 mode === 'exam'
-                  ? 'Paste your exam syllabus, tricky topic, or past paper question to cram live…'
+                  ? 'Paste an exam topic, syllabus section, or practice question…'
                   : mode === 'homework'
-                    ? 'Paste a homework problem or question — your tutor will guide you step-by-step…'
-                    : 'What concept, theorem, or codebase would you like taught live on the whiteboard?'
+                    ? 'Paste a homework problem to work through step by step…'
+                    : 'What concept or topic should Owl Tutor draw on the whiteboard?'
               }
               aria-label="Lesson topic or question"
               data-testid="whiteboard-prompt-input"
               className="w-full px-4 py-3 rounded-2xl space-input text-sm md:text-base focus:outline-none focus:ring-2 focus:ring-[var(--accent-gold)] resize-none"
             />
 
-            {/* Visible AI Prep & Concept-Sized Lecture Controls (Always visible on Homescreen!) */}
+            {/* Mobile toggle for lesson options so first screen stays calm */}
+            <div className="sm:hidden">
+              <button
+                type="button"
+                aria-expanded={showMobileOptions}
+                onClick={() => setShowMobileOptions((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-ink)] min-h-[36px]"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                {showMobileOptions ? 'Hide lesson options' : `Lesson options (${liveSizePreview.depthBadge})`}
+              </button>
+            </div>
+
+            {/* Lecture Length, Auto-Start, and Language Controls (always open on sm+, collapsible on mobile) */}
             <div
               data-testid="home-prep-size-options"
-              className="rounded-2xl bg-[var(--bg-input)] border border-[var(--border-subtle)] px-3.5 py-2.5 space-y-2 text-xs"
+              className={`${showMobileOptions ? 'block' : 'hidden sm:block'} rounded-2xl bg-[var(--bg-input)] border border-[var(--border-subtle)] px-3.5 py-2.5 space-y-2 text-xs`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-ink)]">
                   <Sparkles className="w-3.5 h-3.5 text-[var(--accent-gold)] shrink-0" />
-                  <span>AI preps in &lt;15s, launches LIVE, then scales 15–40m by concept size</span>
+                  <span>Scale depth by concept size (10–40 min)</span>
                 </span>
                 <span
                   data-testid="home-live-size-badge"
@@ -291,7 +332,7 @@ export function HeroComposer({
                 <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lecture length preference">
                   {(
                     [
-                      { id: 'auto', label: 'Auto (10–40m)' },
+                      { id: 'auto', label: 'Auto' },
                       { id: 'quick', label: 'Small (10–15m)' },
                       { id: 'standard', label: 'Core (16–25m)' },
                       { id: 'deep', label: 'Big (30–40m)' },
@@ -304,7 +345,7 @@ export function HeroComposer({
                         type="button"
                         data-testid={`depth-option-${opt.id}`}
                         onClick={() => setLectureDepth(opt.id)}
-                        className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
+                        className={`px-2.5 min-h-[34px] rounded-lg font-semibold transition-all cursor-pointer ${
                           active
                             ? 'bg-[#1A1F36] text-[#FACC15] shadow-2xs'
                             : 'space-pill-btn text-[var(--text-muted)] hover:text-[var(--text-ink)]'
@@ -321,21 +362,21 @@ export function HeroComposer({
                     type="button"
                     data-testid="toggle-autolaunch-btn"
                     onClick={() => setAutoLaunch((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-lg font-semibold transition-all cursor-pointer ${
                       autoLaunch
                         ? 'bg-[#DCFCE7] text-[#166534] border border-[#86EFAC]'
                         : 'space-pill-btn text-[var(--text-muted)] hover:text-[var(--text-ink)]'
                     }`}
                   >
                     <Play className="w-3 h-3" />
-                    {autoLaunch ? 'Auto-Start Live (<15s)' : 'Show Size Card First'}
+                    {autoLaunch ? 'Auto-Start Live' : 'Show Size Card First'}
                   </button>
 
                   <select
                     value={language}
                     onChange={(e) => setLanguage(e.target.value)}
                     aria-label="Lecture language"
-                    className="space-input rounded-lg px-2 py-1 text-xs focus:outline-none cursor-pointer"
+                    className="space-input rounded-lg px-2.5 min-h-[34px] text-xs focus:outline-none cursor-pointer"
                   >
                     {LANGUAGES.map((lang) => (
                       <option key={lang} value={lang}>
@@ -379,7 +420,7 @@ export function HeroComposer({
               </div>
             )}
 
-            {/* Clean Single Action Bar: Attach · Sample · Start Lecture */}
+            {/* Clean Single Action Bar: Attach · Start Lecture */}
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex items-center gap-2">
                 <input
@@ -393,34 +434,22 @@ export function HeroComposer({
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploadBusy}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl space-pill-btn text-xs font-semibold transition-all whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-xl space-pill-btn text-xs font-semibold transition-all whitespace-nowrap shrink-0"
                 >
                   <Paperclip className="w-3.5 h-3.5 text-[var(--accent-cobalt)]" />
-                  {uploadBusy ? 'Reading…' : 'Attach'}
+                  {uploadBusy ? 'Reading…' : 'Attach file'}
                 </button>
               </div>
 
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  data-testid="open-sample-board"
-                  onClick={() => onOpenSampleLesson(0)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-ink)] transition-colors whitespace-nowrap"
-                >
-                  <Play className="w-3.5 h-3.5 text-[var(--accent-amber)]" />
-                  Sample Board
-                </button>
-
-                <button
-                  type="submit"
-                  disabled={!canStart || isGenerating}
-                  data-testid="start-whiteboard-btn"
-                  data-cursor-label="Go"
-                  className="px-5 py-2.5 rounded-xl bg-[var(--accent-gold)] text-[#2c2119] text-sm font-bold disabled:opacity-45 hover:brightness-105 transition-all whitespace-nowrap shrink-0 shadow-md"
-                >
-                  {isGenerating ? 'Prepping…' : 'Start Lecture'}
-                </button>
-              </div>
+              <button
+                type="submit"
+                disabled={!canStart || isGenerating}
+                data-testid="start-whiteboard-btn"
+                data-cursor-label="Go"
+                className="px-5 min-h-[44px] rounded-xl bg-[var(--accent-gold)] text-[#1a1612] text-sm font-bold disabled:opacity-45 hover:brightness-105 transition-all whitespace-nowrap shrink-0 shadow-md"
+              >
+                {isGenerating ? 'Preparing…' : 'Start Lecture'}
+              </button>
             </div>
           </form>
         </div>
@@ -513,7 +542,7 @@ export function HeroComposer({
               02 · Explore by Mode &amp; Parallel Architecture
             </p>
             <h2 className="font-display text-3xl sm:text-5xl font-bold tracking-tight">
-              How Ahaboard <span className="italic font-normal text-[var(--accent-amber)]">Works Live</span>
+              How Owlet Studio <span className="italic font-normal text-[var(--accent-amber)]">Works Live</span>
             </h2>
             <p className="text-sm text-[var(--text-ink)] opacity-90 font-medium">
               Select a circular teaching lens directly over the canvas or run roadmaps in parallel while your tutor teaches.
@@ -626,11 +655,11 @@ export function HeroComposer({
                 03 · Curated Studios &amp; Final Launch
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">
-                Two Parallel Workspaces. Zero Friction.
+                Two Parallel Workspaces. One Calm Flow.
               </h2>
             </div>
             <p className="text-xs sm:text-sm text-[var(--text-ink)] opacity-90 max-w-md font-medium">
-              Jump straight into a timed syllabus cram board or open our NextWork-inspired Course × Project roadmap studio.
+              Jump straight into a focused syllabus study board or open the Owlet Roadmaps Course × Project workspace.
             </p>
           </div>
         </ScrollReveal>
@@ -641,28 +670,28 @@ export function HeroComposer({
               <div className="aspect-[16/10] overflow-hidden relative">
                 <img
                   src="/src/assets/images/pixar_college_library_1797423982070.jpg"
-                  alt="Sunny Pixar college study corner with books and hourglass timer"
+                  alt="Cozy college study corner with books and hourglass timer"
                   className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                 />
               </div>
               <div className="p-6 flex-1 flex flex-col justify-between space-y-4">
                 <div className="space-y-2">
                   <span className="font-mono-tabular text-[11px] font-semibold text-[var(--accent-cobalt)] uppercase tracking-wider">
-                    College MCP · OCR · ICS
+                    Owlet College · OCR · ICS
                   </span>
                   <h3 className="font-display text-2xl font-bold text-balance">
-                    Cram from your own syllabus
+                    Study from your own syllabus
                   </h3>
                   <p className="text-sm text-[var(--text-muted)] leading-relaxed">
-                    Connect Moodle, Canvas, `.ics` calendars, or upload scanned notes to isolate traps and launch a focused cram board.
+                    Connect Moodle, public links, .ics calendars, or upload scanned notes to list deadlines and launch a focused study board.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('college')}
-                  className="inline-flex items-center gap-2 self-start px-4 py-2 rounded-xl space-pill-btn text-xs font-semibold"
+                  className="inline-flex items-center gap-2 self-start px-4 min-h-[44px] rounded-xl space-pill-btn text-xs font-semibold"
                 >
-                  Open College MCP Hub
+                  Open Owlet College
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -674,26 +703,26 @@ export function HeroComposer({
               <div className="aspect-[16/10] overflow-hidden relative">
                 <img
                   src="/src/assets/images/pixar_roadmaps_treehouse_1797423984322.jpg"
-                  alt="Cozy sunlit treehouse workshop with rainbow building blocks and laptop"
+                  alt="Cozy sunlit treehouse workshop with building blocks and laptop"
                   className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                 />
               </div>
               <div className="p-6 flex-1 flex flex-col justify-between space-y-4">
                 <div className="space-y-2">
                   <span className="font-mono-tabular text-[11px] font-semibold text-[var(--accent-amber)] uppercase tracking-wider">
-                    NextWork Studio · VS Code
+                    Owlet Roadmaps · VS Code
                   </span>
                   <h3 className="font-display text-2xl font-bold text-balance">
                     Course × Project Roadmaps
                   </h3>
                   <p className="text-sm text-[var(--text-muted)] leading-relaxed">
-                    Pick a focused Single Side Project or a multi-course track with live video walkthroughs, official study references, and `.vscode/mcp.json`.
+                    Pick a focused side project or a multi-course track with study guides, starter files, and optional VS Code MCP setup.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('roadmaps')}
-                  className="inline-flex items-center gap-2 self-start px-4 py-2 rounded-xl bg-[var(--accent-gold)] text-[#2c2119] text-xs font-bold shadow-xs"
+                  className="inline-flex items-center gap-2 self-start px-4 min-h-[44px] rounded-xl bg-[var(--accent-gold)] text-[#1a1612] text-xs font-bold shadow-xs"
                 >
                   Explore Roadmaps
                   <Compass className="w-3.5 h-3.5" />

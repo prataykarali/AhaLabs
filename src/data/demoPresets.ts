@@ -848,7 +848,7 @@ export const NEXTWORK_CATALOG_ITEMS: NextWorkCatalogItem[] = [
   {
     id: 'nw_course_x_project_fullstack',
     title: 'Course × Project: AI Engineering Mastery',
-    author: 'Ahaboard Curriculum',
+    author: 'Owlet Curriculum',
     completions: 31,
     publishedDate: 'Dec 04, 2026',
     difficulty: 'Advanced',

@@ -457,25 +457,25 @@ export default function App() {
         }`}
         style={{ backgroundColor: isEditorialView ? 'var(--nw-sidebar-bg)' : 'var(--bg-header)' }}
       >
-        <div className="max-w-7xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
           <button
             type="button"
             onClick={() => navigate('home')}
-            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 min-h-[44px] text-left whitespace-nowrap shrink-0 rounded-xl pr-1"
           >
             <img
-              src="/src/assets/images/astro_mascot_nova_1797349425752.jpg"
-              alt="Ahaboard Studio"
-              className="w-8 h-8 rounded-full object-cover border border-[var(--accent-gold)] shadow-sm"
+              src="/src/assets/images/owl_tutor_whiteboard_1797482880152.jpg"
+              alt="Owlet Studio"
+              className="w-8 h-8 rounded-full object-cover object-top border border-[var(--accent-amber)] shadow-xs"
             />
-            <span className="font-display text-lg font-bold tracking-tight">Ahaboard Studio</span>
+            <span className="font-display text-base sm:text-lg font-bold tracking-tight">Owlet Studio</span>
           </button>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-semibold" aria-label="Primary navigation">
+          <nav className="hidden md:flex items-center gap-2 text-sm font-semibold" aria-label="Primary navigation">
             {[
               { id: 'board' as const, label: 'Whiteboard' },
               { id: 'roadmaps' as const, label: 'Roadmaps' },
-              { id: 'college' as const, label: 'College MCP' },
+              { id: 'college' as const, label: 'College' },
               { id: 'vscode' as const, label: 'VS Code' },
             ].map((item) => {
               const isActive =
@@ -485,6 +485,7 @@ export default function App() {
                   key={item.id}
                   type="button"
                   data-testid={`nav-${item.id}`}
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => {
                     if (item.id === 'board') {
                       navigate(activeLesson ? 'board' : 'home');
@@ -492,10 +493,10 @@ export default function App() {
                       navigate(item.id);
                     }
                   }}
-                  className={`whitespace-nowrap shrink-0 transition-colors ${
+                  className={`px-3.5 min-h-[44px] rounded-xl whitespace-nowrap shrink-0 transition-colors ${
                     isActive
-                      ? 'text-[var(--accent-gold)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-ink)]'
+                      ? 'text-[var(--accent-amber)] bg-[var(--hover-row)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-ink)] hover:bg-[var(--hover-row)]'
                   }`}
                 >
                   {item.label}
@@ -504,25 +505,25 @@ export default function App() {
             })}
           </nav>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               data-testid="theme-toggle-button"
               onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to Sunlit Ivory mode' : 'Switch to Storybook Twilight mode'}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors space-pill-btn"
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="touch-target inline-flex items-center justify-center rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors space-pill-btn"
             >
               {theme === 'dark' ? (
-                <Sun className="w-3.5 h-3.5 text-[var(--accent-gold)]" />
+                <Sun className="w-4 h-4 text-[var(--accent-amber)]" />
               ) : (
-                <Moon className="w-3.5 h-3.5 text-[var(--accent-cobalt)]" />
+                <Moon className="w-4 h-4 text-[var(--text-ink)]" />
               )}
             </button>
             <button
               type="button"
               data-testid="auth-open-button"
               onClick={() => setAuthOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--accent-gold)] text-[#2c2119] text-xs font-bold hover:brightness-105 whitespace-nowrap shrink-0 shadow-xs"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 min-h-[44px] rounded-full bg-[var(--accent-gold)] text-[#181c2c] text-xs font-bold hover:brightness-105 whitespace-nowrap shrink-0 shadow-xs"
             >
               {user && <ShieldCheck className="w-3.5 h-3.5" />}
               {user ? user.displayName?.split(' ')[0] || 'Account' : 'Sign in'}
@@ -531,21 +532,33 @@ export default function App() {
         </div>
 
         <nav
-          className="md:hidden flex items-center gap-4 px-4 pb-2.5 overflow-x-auto text-xs font-semibold text-[var(--text-muted)]"
+          className="md:hidden flex items-center gap-1 px-2 pb-1.5 overflow-x-auto border-t border-[var(--hairline)]"
           aria-label="Mobile navigation"
         >
-          <button type="button" onClick={() => navigate(activeLesson ? 'board' : 'home')} className="whitespace-nowrap shrink-0">
-            Whiteboard
-          </button>
-          <button type="button" onClick={() => navigate('roadmaps')} className="whitespace-nowrap shrink-0">
-            Roadmaps
-          </button>
-          <button type="button" onClick={() => navigate('college')} className="whitespace-nowrap shrink-0">
-            College MCP
-          </button>
-          <button type="button" onClick={() => navigate('vscode')} className="whitespace-nowrap shrink-0">
-            VS Code
-          </button>
+          {[
+            { id: 'board' as const, label: 'Whiteboard' },
+            { id: 'roadmaps' as const, label: 'Roadmaps' },
+            { id: 'college' as const, label: 'College' },
+            { id: 'vscode' as const, label: 'VS Code' },
+          ].map((item) => {
+            const isActive =
+              item.id === 'board' ? view === 'home' || view === 'board' : view === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => navigate(item.id === 'board' ? (activeLesson ? 'board' : 'home') : item.id)}
+                className={`flex-1 min-h-[44px] px-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                  isActive
+                    ? 'text-[var(--accent-amber)] bg-[var(--hover-row)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-ink)]'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
         </nav>
       </header>
       )}
@@ -647,6 +660,7 @@ export default function App() {
             mcpToken={mcpToken}
             byok={byok}
             initialSubTab={view === 'vscode' ? 'vscode' : 'roadmap'}
+            isSignedIn={Boolean(user)}
             isGeneratingPlan={isGeneratingRoadmap}
             onSetGeneratingPlan={setIsGeneratingRoadmap}
             onSetRoadmap={handleSetRoadmap}
@@ -664,11 +678,11 @@ export default function App() {
           isEditorialView
             ? 'border-[var(--nw-hairline)] text-[var(--nw-editorial-muted)]'
             : 'border-[var(--hairline)] text-[var(--text-muted)] backdrop-blur-md'
-        }`}
+        } ${isEditorialView ? 'pb-24 lg:pb-6' : ''}`}
         style={{ backgroundColor: isEditorialView ? 'var(--nw-sidebar-bg)' : 'var(--bg-header)' }}
       >
-        <div className="max-w-7xl mx-auto pr-20 lg:pr-32 flex flex-wrap items-center justify-between gap-4">
-          <span>Ahaboard Studio · Full-Board AI Lectures, Separate Student Scratchpads &amp; NextWork Roadmaps</span>
+        <div className="max-w-7xl mx-auto lg:pr-32 flex flex-wrap items-center justify-between gap-3">
+          <span>Owlet Studio · Owlet Whiteboard, Owlet Roadmaps &amp; Owlet College</span>
           <button
             type="button"
             onClick={() => {
@@ -676,9 +690,9 @@ export default function App() {
               setByokHighlight(null);
               setByokOpen(true);
             }}
-            className="hover:text-[var(--text-ink)] underline underline-offset-4"
+            className="min-h-[44px] inline-flex items-center hover:text-[var(--text-ink)] underline underline-offset-4"
           >
-            Configure API Keys (Optional GitHub / Custom Keys)
+            Optional API Keys
           </button>
         </div>
       </footer>

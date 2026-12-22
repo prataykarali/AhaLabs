@@ -16,7 +16,7 @@ function publicPageTags(value: string | undefined): HtmlTagDescriptor[] {
   }
 
   const image = new URL('/ahaboard-social.jpg', url).href;
-  const alt = 'Ahaboard Studio: an interactive AI whiteboard showing a computer vision quiz.';
+  const alt = 'Owlet Studio: an interactive AI whiteboard showing a computer vision quiz.';
   return [
     {tag: 'link', attrs: {rel: 'canonical', href: url.href}},
     {tag: 'meta', attrs: {property: 'og:url', content: url.href}},

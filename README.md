@@ -1,10 +1,10 @@
-# Ahaboard Studio
+# Owlet Studio
 
-**Learn on an interactive AI whiteboard.** Ahaboard draws a topic step by step, stops for quiz questions, and gives you a separate scratchpad for your notes. It also builds project roadmaps and organizes course topics for review.
+**See a diagram → answer a quiz → plan the next step.** Owlet Studio brings together **Owlet Whiteboard** (step-by-step visual lessons with checkpoint quizzes and a separate scratchpad), **Owlet Roadmaps** (guided project and course tracks), and **Owlet College** (syllabus, calendar, and MCP tooling).
 
 ## Try the sample
 
-Open **Sample Board** on the home page to see **Computer Vision: From Pixels to Meaning**. You can step through the diagrams, open a quiz, or switch to your scratchpad. The sample board loads without a sign-in or AI API key.
+Open **Try Sample Whiteboard** on the home page to explore **Computer Vision: From Pixels to Meaning**. You can step through the diagrams, open a quiz, or switch to your notes scratchpad. The sample board loads without a sign-in or AI API key.
 
 On a running instance, use `/?demo=whiteboard` to open this board directly. The shared link starts muted; use the speaker button to turn on narration. Wrong quiz answers use a built-in step-below explanation when no account or AI key is configured.
 

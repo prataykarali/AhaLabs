@@ -57,7 +57,7 @@ export const SCROLL_STORY_CHAPTERS: ScrollStoryChapter[] = [
     eyebrow: 'Full-Canvas Pedagogy',
     title: 'Left-to-right 1400×840 visual explanations in under 15 seconds.',
     description:
-      'Instead of cramped chat bubbles, Ahaboard sketches labeled diagrams, mathematical curves, physics objects, and web visuals across a warm paper-crisp canvas while speaking aloud.',
+      'Instead of cramped chat bubbles, Owlet Studio sketches labeled diagrams, mathematical curves, physics objects, and web visuals across a warm paper-crisp canvas while speaking aloud.',
     detailPoints: [
       'Progressive vector choreography draws each arrow and box alongside natural neural speech.',
       'Separate Student Scratchpad overlay lets you sketch and annotate freely without altering the AI board.',

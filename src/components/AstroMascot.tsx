@@ -34,38 +34,39 @@ export function AstroMascot({
 }: AstroMascotProps) {
   const [expanded, setExpanded] = useState(false);
 
+  // Only show the floating quick helper on desktop Home to avoid crowding Roadmaps, College, VS Code, or mobile viewports.
+  if (view !== 'home') return null;
+
   const tone = latestReaction?.tone || (isGenerating ? 'thinking' : 'orbit');
   const message =
     latestReaction?.message ||
-    (view === 'roadmaps'
-      ? 'Explore NextWork-style side projects or Course × Project roadmaps while your whiteboard stays ready.'
-      : view === 'board' && activeLesson
-        ? `Teaching "${activeLesson.title}" (${activeLesson.estimatedMinutes} min) on the full 1400×840 board.`
-        : 'Ask anything, upload PDF/images safely through Elephant-Goldfish guard, and start in under 15s.');
+    (activeLesson
+      ? `Last board: "${activeLesson.title}" (${activeLesson.estimatedMinutes} min). Jump back in or try a roadmap.`
+      : 'Try the sample whiteboard, explore Owlet Roadmaps, or bring your syllabus into Owlet College.');
 
   return (
-    <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2.5">
+    <div className="hidden lg:flex fixed bottom-5 right-5 z-30 flex-col items-end gap-2.5">
       {expanded && (
-        <div className="pixar-card w-80 rounded-3xl p-4 space-y-3 shadow-2xl border border-[var(--border-strong)]">
+        <div className="pixar-card w-80 rounded-2xl p-4 space-y-3 border border-[var(--border-strong)]">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <img
-                src="/src/assets/images/astro_mascot_nova_1797349425752.jpg"
-                alt="Nova mascot"
-                className="w-10 h-10 rounded-full object-cover border border-[var(--accent-gold)]"
+                src="/src/assets/images/owl_tutor_whiteboard_1797482880152.jpg"
+                alt="Owlet Studio helper"
+                className="w-10 h-10 rounded-full object-cover object-top border border-[var(--accent-amber)]"
               />
               <div>
-                <p className="font-display text-sm font-bold">{latestReaction?.mood || 'Nova Study Copilot'}</p>
+                <p className="font-display text-sm font-bold">{latestReaction?.mood || 'Owlet Quick Help'}</p>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  {courses.length} courses · {roadmap ? roadmap.projects.length : 0} active units
+                  {courses.length} courses · {roadmap ? roadmap.projects.length : 0} roadmap units
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setExpanded(false)}
-              aria-label="Close Nova panel"
-              className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+              aria-label="Close quick help"
+              className="touch-target flex items-center justify-center rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -80,9 +81,9 @@ export function AstroMascot({
                 onOpenSample();
                 setExpanded(false);
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-[var(--accent-gold)] text-[#070B14] text-[11px] font-bold"
+              className="px-3 py-2 rounded-xl bg-[var(--accent-gold)] text-[#181c2c] text-xs font-bold"
             >
-              Open Sample Board
+              Try Sample Board
             </button>
             <button
               type="button"
@@ -90,9 +91,9 @@ export function AstroMascot({
                 onNavigate('roadmaps');
                 setExpanded(false);
               }}
-              className="px-2.5 py-1.5 rounded-xl space-pill-btn text-[11px] font-semibold"
+              className="px-3 py-2 rounded-xl space-pill-btn text-xs font-semibold"
             >
-              Roadmaps Studio
+              Owlet Roadmaps
             </button>
             <button
               type="button"
@@ -100,22 +101,22 @@ export function AstroMascot({
                 onQuickPrompt('Explain Transformers Self-Attention visually with matrix shapes');
                 setExpanded(false);
               }}
-              className="px-2.5 py-1.5 rounded-xl space-pill-btn text-[11px] font-semibold"
+              className="px-3 py-2 rounded-xl space-pill-btn text-xs font-semibold"
             >
-              Transformers Demo
+              Transformers Prompt
             </button>
           </div>
 
-          <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
+          <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-xs">
             <button
               type="button"
               onClick={() => {
                 onOpenByok();
                 setExpanded(false);
               }}
-              className="inline-flex items-center gap-1 text-[var(--accent-cobalt)] hover:underline"
+              className="inline-flex items-center gap-1 text-[var(--accent-amber)] hover:underline"
             >
-              <KeyRound className="w-3 h-3" />
+              <KeyRound className="w-3.5 h-3.5" />
               API Keys
             </button>
             <button
@@ -126,8 +127,8 @@ export function AstroMascot({
               }}
               className="inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text-ink)]"
             >
-              <ShieldCheck className="w-3 h-3" />
-              {isSignedIn ? 'Cloud Synced' : 'Sign in'}
+              <ShieldCheck className="w-3.5 h-3.5" />
+              {isSignedIn ? 'Signed In' : 'Sign in'}
             </button>
           </div>
         </div>
@@ -136,26 +137,26 @@ export function AstroMascot({
       <button
         type="button"
         onClick={() => setExpanded((prev) => !prev)}
-        aria-label="Toggle Nova Study Copilot"
-        className={`group flex items-center gap-2.5 pl-2.5 pr-4 py-2 rounded-full pixar-card border border-[var(--border-strong)] shadow-xl hover:brightness-105 transition-all ${
+        aria-label="Toggle Owlet quick help"
+        className={`flex items-center gap-2.5 pl-2 pr-4 py-2 min-h-[44px] rounded-full pixar-card border border-[var(--border-strong)] hover:brightness-105 transition-all ${
           tone === 'celebrate' ? 'astro-celebrate' : 'astro-bob-tilt'
         }`}
       >
         <img
-          src="/src/assets/images/astro_mascot_nova_1797349425752.jpg"
-          alt="Nova"
-          className="w-9 h-9 rounded-full object-cover border border-[var(--accent-gold)]"
+          src="/src/assets/images/owl_tutor_whiteboard_1797482880152.jpg"
+          alt="Owlet"
+          className="w-8 h-8 rounded-full object-cover object-top border border-[var(--accent-amber)]"
         />
-        <span className="text-xs font-bold hidden sm:inline flex items-center gap-1.5">
+        <span className="text-xs font-bold inline-flex items-center gap-1.5">
           {isGenerating ? (
             <>
-              <Sparkles className="w-3.5 h-3.5 text-[var(--accent-gold)]" />
+              <Sparkles className="w-3.5 h-3.5 text-[var(--accent-amber)]" />
               Working…
             </>
           ) : (
             <>
-              <MessageCircle className="w-3.5 h-3.5 text-[var(--accent-cobalt)]" />
-              Nova
+              <MessageCircle className="w-3.5 h-3.5 text-[var(--accent-amber)]" />
+              Quick Help
             </>
           )}
         </span>

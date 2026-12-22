@@ -68,12 +68,12 @@ export function AuthModal({
           <div className="space-y-1">
             <h2 id="auth-modal-title" className="font-display text-xl font-bold flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[var(--accent-gold)]" />
-              {user ? 'Verified Student Account' : 'Sign in to Ahaboard Studio'}
+              {user ? 'Signed-in Account' : 'Sign in to Owlet Studio'}
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
               {user
-                ? 'Synced live across Cloud Firestore boards, private student scratchpads, college syllabi, and roadmaps.'
-                : 'Sign in with Google Auth to sync your whiteboards, scratchpads, roadmaps, and MCP workspace.'}
+                ? 'Syncs your boards, private scratchpads, courses, and roadmaps across devices.'
+                : 'Sign in with Google to save and sync your boards, scratchpads, roadmaps, and courses.'}
             </p>
           </div>
           <button
@@ -162,7 +162,7 @@ export function AuthModal({
               </p>
               <ul className="text-xs text-[var(--text-muted)] space-y-1.5 list-disc pl-4">
                 <li>Sync AI Whiteboard lectures and your separate student Scratchpad across devices</li>
-                <li>Save NextWork-style side projects, Course × Project bundles, and video studies</li>
+                <li>Save guided side projects, Course × Project bundles, and study notes</li>
                 <li>Bind VS Code MCP tools to your authenticated UID</li>
               </ul>
             </div>

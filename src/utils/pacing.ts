@@ -228,6 +228,59 @@ export function computeRoadmapProgress(roadmap: RoadmapPlan): {
   return { totalMilestones, completedMilestones, percent, totalMinutes, completedMinutes };
 }
 
+export function getNextIncompleteMilestone(roadmap: RoadmapPlan): {
+  projectIndex: number;
+  milestoneIndex: number;
+  project: RoadmapPlan['projects'][number];
+  milestone: RoadmapMilestone;
+} | null {
+  for (let p = 0; p < roadmap.projects.length; p++) {
+    const project = roadmap.projects[p];
+    for (let m = 0; m < project.milestones.length; m++) {
+      const milestone = project.milestones[m];
+      if (milestone.status !== 'completed') {
+        return { projectIndex: p, milestoneIndex: m, project, milestone };
+      }
+    }
+  }
+  return null;
+}
+
+export function getMilestoneUiState(
+  roadmap: RoadmapPlan,
+  milestoneId: string,
+  dateKey: string = getTodayDateKey(),
+  overrideLimit = false
+): { state: 'completed' | 'current' | 'locked'; lockReason: string | null } {
+  const found = findMilestoneById(roadmap, milestoneId);
+  if (!found) {
+    return { state: 'locked', lockReason: 'Milestone not found.' };
+  }
+  if (found.milestone.status === 'completed') {
+    return { state: 'completed', lockReason: null };
+  }
+
+  const project = roadmap.projects[found.projectIndex];
+  const earlierIncompleteInModule = project.milestones
+    .slice(0, found.milestoneIndex)
+    .some((m) => m.status !== 'completed');
+
+  const check = canCompleteMilestone(roadmap, milestoneId, dateKey, overrideLimit);
+  if (!earlierIncompleteInModule && check.allowed) {
+    return { state: 'current', lockReason: null };
+  }
+  if (!earlierIncompleteInModule && !check.allowed) {
+    return {
+      state: 'locked',
+      lockReason: check.reason || 'Daily or weekly pacing limit reached.',
+    };
+  }
+  return {
+    state: 'locked',
+    lockReason: `Finish Step ${found.milestoneIndex} first`,
+  };
+}
+
 export function buildPortfolioSummary(roadmap: RoadmapPlan, studentName = 'Student Builder'): string {
   const stats = computeRoadmapProgress(roadmap);
   const completedItems: string[] = [];
@@ -243,12 +296,12 @@ export function buildPortfolioSummary(roadmap: RoadmapPlan, studentName = 'Stude
   }
 
   return [
-    `# ${roadmap.title} — Proof-of-Work Portfolio`,
-    `**Builder:** ${studentName} | **Progress:** ${stats.completedMilestones}/${stats.totalMilestones} daily milestones (${stats.percent}%)`,
+    `# ${roadmap.title} — Proof-of-Work Summary`,
+    `**Builder:** ${studentName} | **Progress:** ${stats.completedMilestones}/${stats.totalMilestones} milestones (${stats.percent}%)`,
     `**Goal:** ${roadmap.goal}`,
     '',
     completedItems.length > 0
       ? completedItems.join('\n\n')
-      : '_Complete your first daily milestone to compile live NextWork-style portfolio documentation and LinkedIn bullets._',
+      : '_Complete your first milestone to build your Owlet Studio proof-of-work summary._',
   ].join('\n');
 }

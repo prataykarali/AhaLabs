@@ -46,10 +46,10 @@ export function ByokModal({ open, reason, providerHighlight, keys, onSave, onClo
           <div className="space-y-1">
             <h2 id="byok-title" className="font-display text-xl font-bold flex items-center gap-2">
               <KeyRound className="w-5 h-5 text-[var(--accent-gold)]" />
-              Bring Your Own Keys (NVIDIA NIM · Tavily · GitHub)
+              Bring Your Own Keys (Optional)
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
-              Whiteboard lectures, Project Roadmaps, and free Crawl4AI-style Markdown web reading (Jina Reader + Adaptive DOM + Wikimedia/DuckDuckGo) all run built-in with zero keys or crawler URLs needed. Optionally add custom keys below.
+              The sample whiteboard, sample roadmaps, and sample courses work without any API key. Add custom provider keys below if you want to use your own quota.
             </p>
           </div>
           <button
