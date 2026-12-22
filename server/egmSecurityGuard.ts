@@ -26,6 +26,16 @@ export interface EgmAuditResult {
   checksRun: string[];
 }
 
+export class EgmSecurityError extends Error {
+  status = 400;
+  errorCode = 'EGM_SECURITY_BLOCK' as const;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'EgmSecurityError';
+  }
+}
+
 const BLOCKED_EXTENSIONS = new Set([
   '.exe',
   '.dll',

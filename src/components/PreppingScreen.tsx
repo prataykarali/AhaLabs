@@ -42,7 +42,7 @@ function getLectureSizeMeta(scope?: ConceptScope, mins?: number, sections?: numb
       label: 'Deep-Dive Concept',
       badge: `~${safeMins} min · ${safeSections} sections`,
       pillClass: 'bg-[#FEF3C7] text-[#92400E] border-[#FDE68A]',
-      note: 'Big concept — launches live in <15s & streams full deep notes up to 30–40 min max',
+      note: 'In-depth concept — opens live and streams additional notes across 30–40 min',
     };
   }
   if (scope === 'small' || safeMins <= 15) {
@@ -171,7 +171,7 @@ export function PreppingScreen({
               <div className="flex items-center gap-2">
                 <span className={`w-2.5 h-2.5 rounded-full ${isReady ? 'bg-[#22C55E]' : 'bg-[#F59E0B] animate-pulse'}`} />
                 <span className="text-[11px] font-bold text-[#475569]">
-                  {isReady ? 'Live Board Ready' : `Prepping in <15s · ${elapsedSec}s`}
+                  {isReady ? 'Live Board Ready' : `Preparing board · ${elapsedSec}s`}
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -346,7 +346,7 @@ export function PreppingScreen({
         <div className="space-y-1.5 max-w-md pt-2">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-[var(--accent-gold)]">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Fast Launch · Target under 15s</span>
+            <span>Owlet Roadmaps</span>
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--text-ink)] text-balance leading-tight">
             Building your Roadmap &amp; Projects

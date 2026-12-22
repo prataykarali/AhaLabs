@@ -7,6 +7,7 @@ interface AuthModalProps {
   user: User | null;
   authBusy: boolean;
   authError: string | null;
+  reason?: string | null;
   serverSession: { authenticated: boolean; error?: string };
   mcpToken: string;
   syncedCounts: { boards: number; scratchpads: number; courses: number; roadmaps: number };
@@ -14,6 +15,7 @@ interface AuthModalProps {
   onSignOut: () => Promise<void>;
   onRotateMcpToken: () => void;
   onRefreshServerSession: () => Promise<void>;
+  onOpenByok?: () => void;
   onClose: () => void;
 }
 
@@ -22,6 +24,7 @@ export function AuthModal({
   user,
   authBusy,
   authError,
+  reason,
   serverSession,
   mcpToken,
   syncedCounts,
@@ -29,6 +32,7 @@ export function AuthModal({
   onSignOut,
   onRotateMcpToken,
   onRefreshServerSession,
+  onOpenByok,
   onClose,
 }: AuthModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -68,12 +72,12 @@ export function AuthModal({
           <div className="space-y-1">
             <h2 id="auth-modal-title" className="font-display text-xl font-bold flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[var(--accent-gold)]" />
-              {user ? 'Verified Student Account' : 'Sign in to Ahaboard Studio'}
+              {user ? 'Signed-in Account' : 'Sign in to Owlet Studio'}
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
               {user
-                ? 'Synced live across Cloud Firestore boards, private student scratchpads, college syllabi, and roadmaps.'
-                : 'Sign in with Google Auth to sync your whiteboards, scratchpads, roadmaps, and MCP workspace.'}
+                ? 'Syncs your boards, private scratchpads, courses, and roadmaps across devices.'
+                : 'Sign in with Google to save and sync your boards, scratchpads, roadmaps, and courses.'}
             </p>
           </div>
           <button
@@ -85,6 +89,20 @@ export function AuthModal({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {reason && !user && (
+          <div
+            role="status"
+            className="rounded-2xl px-4 py-3 text-xs leading-relaxed"
+            style={{
+              backgroundColor: 'var(--alert-amber-bg)',
+              border: '1px solid var(--alert-amber-border)',
+              color: 'var(--alert-amber-text)',
+            }}
+          >
+            {reason}
+          </div>
+        )}
 
         {authError && (
           <div
@@ -162,7 +180,7 @@ export function AuthModal({
               </p>
               <ul className="text-xs text-[var(--text-muted)] space-y-1.5 list-disc pl-4">
                 <li>Sync AI Whiteboard lectures and your separate student Scratchpad across devices</li>
-                <li>Save NextWork-style side projects, Course × Project bundles, and video studies</li>
+                <li>Save guided side projects, Course × Project bundles, and study notes</li>
                 <li>Bind VS Code MCP tools to your authenticated UID</li>
               </ul>
             </div>
@@ -177,6 +195,15 @@ export function AuthModal({
               <LogIn className="w-4 h-4" />
               {authBusy ? 'Connecting Google Sign-In…' : 'Continue with Google'}
             </button>
+            {onOpenByok && (
+              <button
+                type="button"
+                onClick={onOpenByok}
+                className="w-full py-2 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-ink)] underline underline-offset-4 transition-colors"
+              >
+                Or use your own API key
+              </button>
+            )}
           </div>
         )}
 

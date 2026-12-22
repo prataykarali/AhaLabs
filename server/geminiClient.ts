@@ -140,15 +140,15 @@ export async function generateGeminiJson<T>(options: {
     };
   };
 
-  const totalBudgetMs = Math.max(9000, Math.min(35000, options.timeoutMs ?? 18000));
+  const totalBudgetMs = Math.max(9000, Math.min(55000, options.timeoutMs ?? 26000));
   const deadline = Date.now() + totalBudgetMs;
 
   try {
-    const firstBudget = Math.max(7000, totalBudgetMs - 3500);
+    const firstBudget = Math.min(30000, Math.max(9000, Math.round(totalBudgetMs * 0.65)));
     return await runModel(GEMINI_MODEL, firstBudget);
   } catch (primaryErr) {
     const remaining = deadline - Date.now();
-    if (remaining < 3500) {
+    if (remaining < 4000) {
       throw primaryErr;
     }
     try {
@@ -384,16 +384,7 @@ export async function callSmartAiJson<T>(options: {
   ctx?: NvidiaRequestContext;
 }): Promise<{ data: T; modelUsed: string }> {
   const hasUserNvidia = Boolean(options.ctx?.apiKey?.trim());
-
-  if (!hasUserNvidia && isGeminiConfigured()) {
-    return generateGeminiJson<T>({
-      systemInstruction: options.systemInstruction,
-      prompt: options.prompt,
-      imageDataUrl: options.imageDataUrl,
-      thinkingLevel: options.thinkingLevel ?? 'minimal',
-      timeoutMs: options.timeoutMs,
-    });
-  }
+  const hasHostNvidia = Boolean(process.env.NVIDIA_API_KEY?.trim());
 
   const userContent = options.imageDataUrl
     ? [
@@ -402,10 +393,43 @@ export async function callSmartAiJson<T>(options: {
       ]
     : options.prompt;
 
+  if (!hasUserNvidia && isGeminiConfigured()) {
+    try {
+      return await generateGeminiJson<T>({
+        systemInstruction: options.systemInstruction,
+        prompt: options.prompt,
+        imageDataUrl: options.imageDataUrl,
+        thinkingLevel: options.thinkingLevel ?? 'minimal',
+        timeoutMs: options.timeoutMs,
+      });
+    } catch (geminiErr) {
+      if (!hasHostNvidia) throw geminiErr;
+      try {
+        const { content, modelUsed } = await callNvidiaChat({
+          role: options.role,
+          maxTokens: options.maxTokens ?? 3200,
+          timeoutMs: 22000,
+          ctx: options.ctx,
+          messages: [
+            { role: 'system', content: options.systemInstruction },
+            { role: 'user', content: userContent },
+          ],
+        });
+        return {
+          data: extractJsonFromText<T>(content),
+          modelUsed,
+        };
+      } catch {
+        throw geminiErr;
+      }
+    }
+  }
+
   try {
     const { content, modelUsed } = await callNvidiaChat({
       role: options.role,
       maxTokens: options.maxTokens ?? 3200,
+      timeoutMs: Math.min(28000, Math.max(12000, options.timeoutMs ?? 22000)),
       ctx: options.ctx,
       messages: [
         { role: 'system', content: options.systemInstruction },
@@ -417,7 +441,7 @@ export async function callSmartAiJson<T>(options: {
       modelUsed,
     };
   } catch (err) {
-    if (isGeminiConfigured()) {
+    if (!hasUserNvidia && isGeminiConfigured()) {
       return generateGeminiJson<T>({
         systemInstruction: options.systemInstruction,
         prompt: options.prompt,
@@ -438,16 +462,37 @@ export async function callSmartAiText(options: {
   ctx?: NvidiaRequestContext;
 }): Promise<{ text: string; modelUsed: string }> {
   const hasUserNvidia = Boolean(options.ctx?.apiKey?.trim());
+  const hasHostNvidia = Boolean(process.env.NVIDIA_API_KEY?.trim());
   if (!hasUserNvidia && isGeminiConfigured()) {
-    return generateGeminiText({
-      systemInstruction: options.systemInstruction,
-      prompt: options.prompt,
-      timeoutMs: options.timeoutMs ?? 10000,
-    });
+    try {
+      return await generateGeminiText({
+        systemInstruction: options.systemInstruction,
+        prompt: options.prompt,
+        timeoutMs: options.timeoutMs ?? 14000,
+      });
+    } catch (geminiErr) {
+      if (!hasHostNvidia) throw geminiErr;
+      try {
+        const { content, modelUsed } = await callNvidiaChat({
+          role: options.role,
+          maxTokens: 1000,
+          timeoutMs: 22000,
+          ctx: options.ctx,
+          messages: [
+            { role: 'system', content: options.systemInstruction },
+            { role: 'user', content: options.prompt },
+          ],
+        });
+        return { text: content.trim(), modelUsed };
+      } catch {
+        throw geminiErr;
+      }
+    }
   }
   const { content, modelUsed } = await callNvidiaChat({
     role: options.role,
     maxTokens: 1000,
+    timeoutMs: Math.min(28000, Math.max(12000, options.timeoutMs ?? 22000)),
     ctx: options.ctx,
     messages: [
       { role: 'system', content: options.systemInstruction },

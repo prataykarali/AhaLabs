@@ -193,7 +193,7 @@ export async function adaptiveScrapeUrl(
     const jinaRes = await fetch(`https://r.jina.ai/${safeTarget}`, {
       headers: {
         Accept: 'text/plain',
-        'User-Agent': 'AhaboardStudio/1.0 (free educational crawler)',
+        'User-Agent': 'OwletStudio/1.0 (free educational crawler)',
         'X-Return-Format': 'markdown',
       },
       signal: AbortSignal.timeout(7000),
@@ -509,7 +509,7 @@ export async function searchEducationalWebImages(topic: string, limit = 6): Prom
         keywords
       )}&gsrlimit=6&prop=pageimages&piprop=thumbnail&pithumbsize=800&format=json&origin=*`;
       const res = await fetch(searchUrl, {
-        headers: { 'User-Agent': 'AhaboardStudio/1.0 (educational whiteboard)' },
+        headers: { 'User-Agent': 'OwletStudio/1.0 (educational whiteboard)' },
         signal: AbortSignal.timeout(3200),
       });
       if (!res.ok) return;
@@ -533,7 +533,7 @@ export async function searchEducationalWebImages(topic: string, limit = 6): Prom
         `${keywords} diagram`
       )}&gsrlimit=7&prop=imageinfo&iiprop=url|mime&iiurlwidth=800&format=json&origin=*`;
       const res = await fetch(commonsUrl, {
-        headers: { 'User-Agent': 'AhaboardStudio/1.0 (educational whiteboard)' },
+        headers: { 'User-Agent': 'OwletStudio/1.0 (educational whiteboard)' },
         signal: AbortSignal.timeout(3200),
       });
       if (!res.ok) return;
@@ -568,7 +568,7 @@ export async function searchEducationalWebImages(topic: string, limit = 6): Prom
         keywords
       )}&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=800&format=json&origin=*`;
       const res = await fetch(commonsUrl, {
-        headers: { 'User-Agent': 'AhaboardStudio/1.0 (educational whiteboard)' },
+        headers: { 'User-Agent': 'OwletStudio/1.0 (educational whiteboard)' },
         signal: AbortSignal.timeout(3200),
       });
       if (!res.ok) return;
@@ -674,7 +674,7 @@ export async function searchKeylessWebStudyResources(
         cleanQuery
       )}&limit=3&format=json&origin=*`;
       const res = await fetch(apiUrl, {
-        headers: { 'User-Agent': 'AhaboardStudio/1.0 (educational study discovery)' },
+        headers: { 'User-Agent': 'OwletStudio/1.0 (educational study discovery)' },
         signal: AbortSignal.timeout(2800),
       });
       if (!res.ok) return;
@@ -767,7 +767,7 @@ export async function fetchKeylessTopicInfo(
       const searchRes = await fetch(
         `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(keywords)}&limit=1&format=json&origin=*`,
         {
-          headers: { 'User-Agent': 'AhaboardStudio/1.0 (topic info discovery)' },
+          headers: { 'User-Agent': 'OwletStudio/1.0 (topic info discovery)' },
           signal: AbortSignal.timeout(2500),
         }
       );
@@ -778,7 +778,7 @@ export async function fetchKeylessTopicInfo(
       const sumRes = await fetch(
         `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topTitle.replace(/\s+/g, '_'))}`,
         {
-          headers: { 'User-Agent': 'AhaboardStudio/1.0 (topic info discovery)' },
+          headers: { 'User-Agent': 'OwletStudio/1.0 (topic info discovery)' },
           signal: AbortSignal.timeout(2500),
         }
       );

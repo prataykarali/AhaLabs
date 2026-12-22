@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
+  BookOpen,
   CheckCircle2,
   ChevronLeft,
   Clock,
   Download,
   Hand,
   HelpCircle,
+  LayoutGrid,
   Loader2,
   Mic,
   MicOff,
@@ -56,6 +58,17 @@ interface WhiteboardStageProps {
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 const SPEED_OPTIONS = [1, 1.25, 1.5] as const;
 
+function prefersReducedMotionNow(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function getInitialRevealedCount(primitiveCount: number): number {
+  if (primitiveCount <= 0) return 0;
+  if (prefersReducedMotionNow()) return primitiveCount;
+  return Math.min(3, primitiveCount);
+}
+
 function getPencilAnchor(p?: BoardPrimitive): { x: number; y: number } | null {
   if (!p) return null;
   if (p.type === 'arrow' || p.type === 'line' || p.type === 'curve') {
@@ -82,8 +95,16 @@ export function WhiteboardStage({
   onMascotReact,
 }: WhiteboardStageProps) {
   const [activeStepIndex, setActiveStepIndex] = useState(0);
-  const [revealedCount, setRevealedCount] = useState(1);
-  const [activeWriteProgress, setActiveWriteProgress] = useState(0.05);
+  const [displayMode, setDisplayMode] = useState<'focus' | 'canvas'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'focus' : 'canvas'
+  );
+  const [showFocusDiagram, setShowFocusDiagram] = useState(false);
+  const [revealedCount, setRevealedCount] = useState(() =>
+    getInitialRevealedCount(lesson.steps[0]?.primitives.length ?? 0)
+  );
+  const [activeWriteProgress, setActiveWriteProgress] = useState(() =>
+    prefersReducedMotionNow() ? 1 : 0.2
+  );
   const [isLivePlaying, setIsLivePlaying] = useState(true);
   const [audioEnabled, setAudioEnabled] = useState(initialAudioEnabled);
   const [playbackRate, setPlaybackRate] = useState<(typeof SPEED_OPTIONS)[number]>(1);
@@ -209,13 +230,64 @@ export function WhiteboardStage({
   // Reset live handwriting cursor whenever we enter a new step or replay
   useEffect(() => {
     if (!currentStep) return;
-    writeLoopRef.current = { stepKey, revealed: 1, progress: 0.04, lastTs: 0 };
-    setRevealedCount(1);
-    setActiveWriteProgress(0.04);
+    const initialCount = getInitialRevealedCount(currentStep.primitives.length);
+    const reduced = prefersReducedMotionNow();
+    writeLoopRef.current = {
+      stepKey,
+      revealed: initialCount,
+      progress: reduced ? 1 : 0.25,
+      lastTs: 0,
+    };
+    setRevealedCount(initialCount);
+    setActiveWriteProgress(reduced ? 1 : 0.25);
+    setShowFocusDiagram(false);
     setWaitingForSocratic(false);
     setWaitingForNextSection(false);
     setLectureCompleted(false);
   }, [activeStepIndex, currentStep?.id, replayNonce, stepKey]);
+
+  // Keyboard shortcuts: Escape (always closes popovers/quiz), Space (play/pause), Left/Right arrows (prev/next step)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (activeQuizPopup) {
+          e.preventDefault();
+          setActiveQuizPopup(null);
+          return;
+        }
+        if (selectedNote) {
+          e.preventDefault();
+          setSelectedNote(null);
+          return;
+        }
+      }
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+      if (e.key === ' ' && !activeQuizPopup) {
+        e.preventDefault();
+        setIsLivePlaying((prev) => {
+          const next = !prev;
+          if (!next) stopAllAudio();
+          return next;
+        });
+      } else if (e.key === 'ArrowLeft' && activeStepIndex > 0) {
+        setWaitingForSocratic(false);
+        setActiveQuizPopup(null);
+        setLectureCompleted(false);
+        setActiveStepIndex((i) => Math.max(0, i - 1));
+      } else if (e.key === 'ArrowRight' && activeStepIndex < lesson.steps.length - 1) {
+        setWaitingForSocratic(false);
+        setActiveQuizPopup(null);
+        setLectureCompleted(false);
+        setActiveStepIndex((i) => Math.min(lesson.steps.length - 1, i + 1));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [activeQuizPopup, activeStepIndex, lesson.steps.length, selectedNote, stopAllAudio]);
 
   // Smooth requestAnimationFrame live handwriting & diagram drawing engine (zero interval thrashing!)
   useEffect(() => {
@@ -235,6 +307,11 @@ export function WhiteboardStage({
       setActiveWriteProgress(1);
       return;
     }
+    if (prefersReducedMotionNow()) {
+      setRevealedCount(total);
+      setActiveWriteProgress(1);
+      return;
+    }
 
     let rafId = 0;
     let lastCommitTs = 0;
@@ -243,8 +320,8 @@ export function WhiteboardStage({
       const state = writeLoopRef.current;
       if (state.stepKey !== stepKey) {
         state.stepKey = stepKey;
-        state.revealed = 1;
-        state.progress = 0.04;
+        state.revealed = getInitialRevealedCount(total);
+        state.progress = 0.25;
         state.lastTs = now;
       }
       if (state.revealed >= total && state.progress >= 1) {
@@ -791,7 +868,7 @@ export function WhiteboardStage({
           title: pausedStepTitle,
         });
       } catch (err) {
-        if (err instanceof ClientApiError && err.isByokRecoverable) {
+        if (err instanceof ClientApiError && (err.isAuthRequired || err.isByokRecoverable)) {
           onByokNeeded(err, () => void runCall());
         } else {
           setErrorBanner(err instanceof Error ? err.message : 'Could not answer question right now.');
@@ -972,7 +1049,7 @@ export function WhiteboardStage({
           'orbit'
         );
       } catch (err) {
-        if (err instanceof ClientApiError && err.isByokRecoverable) {
+        if (err instanceof ClientApiError && (err.isAuthRequired || err.isByokRecoverable)) {
           onByokNeeded(err, () => void run());
         } else {
           setErrorBanner(err instanceof Error ? err.message : 'Unable to generate step-below explanation.');
@@ -1044,7 +1121,7 @@ export function WhiteboardStage({
 
   const targetTotalSec = Math.max(60, lesson.estimatedMinutes * 60);
 
-  // Split narration into bold lead phrase + calm body (matches ahaboard.ai caption style!)
+  // Split narration into bold lead phrase + calm body for live captions.
   const captionParts = useMemo(() => {
     const text = qaBubble?.reply || currentStep?.spokenNarration || '';
     const words = text.trim().split(/\s+/);
@@ -1055,414 +1132,581 @@ export function WhiteboardStage({
     };
   }, [qaBubble?.reply, currentStep?.spokenNarration]);
 
+  const totalStepsDisplay = Math.max(
+    lesson.steps.length,
+    lesson.hasMoreChapters ? targetTotalSteps : lesson.steps.length
+  );
+
+  const renderFocusPrimitive = (prim: BoardPrimitive, stepIdx: number) => {
+    if (prim.type === 'arrow' || prim.type === 'line' || prim.type === 'curve') {
+      if (!prim.label) return null;
+      return (
+        <div
+          key={`${prim.id}_${stepIdx}_f`}
+          className="px-3 py-1.5 text-sm font-medium text-[#475569] flex items-center gap-2"
+        >
+          <ArrowRight className="w-4 h-4 text-[#B45309] shrink-0" />
+          <span>{prim.label}</span>
+        </div>
+      );
+    }
+
+    if (prim.type === 'image' && prim.url) {
+      return (
+        <figure
+          key={`${prim.id}_${stepIdx}_f`}
+          className="rounded-2xl overflow-hidden border border-[#E7E1CF] bg-white shadow-2xs"
+        >
+          <img
+            src={prim.url}
+            alt={prim.label || 'Lesson diagram visual'}
+            referrerPolicy="no-referrer"
+            className="w-full max-h-[260px] object-contain bg-[#FAF7EE]"
+          />
+          {prim.label && (
+            <figcaption className="px-4 py-2 text-xs font-medium text-[#475569] border-t border-[#EFEAD7]">
+              {prim.label}
+            </figcaption>
+          )}
+        </figure>
+      );
+    }
+
+    if (prim.type === 'equation') {
+      return (
+        <div
+          key={`${prim.id}_${stepIdx}_f`}
+          className="rounded-2xl bg-[#F7F3E3] border border-[#E5DEC8] px-4 py-3.5 space-y-1"
+        >
+          <p className="font-mono-tabular text-[15px] sm:text-base font-bold text-[#1A1F36] break-words">
+            {prim.label}
+          </p>
+          {prim.sublabel && <p className="text-xs text-[#475569] leading-relaxed">{prim.sublabel}</p>}
+        </div>
+      );
+    }
+
+    if (prim.type === 'codebox') {
+      return (
+        <div
+          key={`${prim.id}_${stepIdx}_f`}
+          className="rounded-2xl bg-[#1A1F36] text-[#F8FAFC] px-4 py-3.5 space-y-1 overflow-x-auto"
+        >
+          <pre className="font-mono-tabular text-xs sm:text-sm whitespace-pre-wrap">{prim.label}</pre>
+          {prim.sublabel && <p className="text-xs text-[#CBD5E1]">{prim.sublabel}</p>}
+        </div>
+      );
+    }
+
+    if (prim.type === 'grid' && prim.cells && prim.cells.length > 0) {
+      const cols = Math.max(1, prim.cols ?? 3);
+      return (
+        <div
+          key={`${prim.id}_${stepIdx}_f`}
+          className="rounded-2xl bg-white border border-[#E7E1CF] p-3.5 space-y-2 overflow-x-auto"
+        >
+          {prim.label && <p className="text-sm font-bold text-[#1A1F36]">{prim.label}</p>}
+          <div
+            className="grid gap-1.5 min-w-[240px]"
+            style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+          >
+            {prim.cells.map((cell, cIdx) => (
+              <div
+                key={cIdx}
+                className="rounded-lg bg-[#FAF6E8] border border-[#E7E1CF] px-2.5 py-2 text-center text-xs sm:text-sm font-mono-tabular font-semibold text-[#1A1F36]"
+              >
+                {cell}
+              </div>
+            ))}
+          </div>
+          {prim.sublabel && <p className="text-xs text-[#64748B]">{prim.sublabel}</p>}
+        </div>
+      );
+    }
+
+    if (prim.type === 'barChart' && prim.bars && prim.bars.length > 0) {
+      const maxVal = Math.max(1, ...prim.bars.map((b) => Math.abs(b.value)));
+      return (
+        <div
+          key={`${prim.id}_${stepIdx}_f`}
+          className="rounded-2xl bg-white border border-[#E7E1CF] p-4 space-y-2.5"
+        >
+          {prim.label && <p className="text-sm font-bold text-[#1A1F36]">{prim.label}</p>}
+          <div className="space-y-2">
+            {prim.bars.map((bar, bIdx) => (
+              <div key={bIdx} className="space-y-1">
+                <div className="flex items-center justify-between text-xs font-medium text-[#334155]">
+                  <span>{bar.label}</span>
+                  <span className="font-mono-tabular">{bar.value}</span>
+                </div>
+                <div className="h-2.5 rounded-full bg-[#EFEAD7] overflow-hidden">
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${Math.min(100, Math.round((Math.abs(bar.value) / maxVal) * 100))}%`,
+                      backgroundColor: bar.color || '#2563EB',
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (!prim.label && !prim.sublabel) return null;
+
+    const isCallout = prim.type === 'callout' || prim.type === 'highlight';
+    const isHeading = prim.type === 'text' && (prim.fontSize ?? 18) >= 24;
+
+    if (isHeading) {
+      return (
+        <h3
+          key={`${prim.id}_${stepIdx}_f`}
+          className="font-display text-xl sm:text-2xl font-bold text-[#1A1F36] leading-snug pt-1"
+        >
+          {prim.label}
+          {prim.sublabel && (
+            <span className="block text-sm font-sans font-normal text-[#475569] mt-1">{prim.sublabel}</span>
+          )}
+        </h3>
+      );
+    }
+
+    return (
+      <div
+        key={`${prim.id}_${stepIdx}_f`}
+        className={`rounded-2xl px-4 py-3 border flex items-start justify-between gap-3 ${
+          isCallout
+            ? 'bg-[#FEF9C3]/80 border-[#FDE047] text-[#1A1F36]'
+            : 'bg-white border-[#E7E1CF] text-[#1A1F36]'
+        }`}
+      >
+        <div className="space-y-1 min-w-0">
+          {prim.label && (
+            <p className="text-[15px] font-semibold leading-snug break-words">{prim.label}</p>
+          )}
+          {prim.sublabel && (
+            <p className="text-[13px] text-[#475569] leading-relaxed break-words">{prim.sublabel}</p>
+          )}
+        </div>
+        {prim.label && (
+          <button
+            type="button"
+            disabled={isInterrupting}
+            onClick={() =>
+              void submitInterruptQuestion(`Explain "${prim.label}" simply with an intuitive example.`)
+            }
+            aria-label={`Ask about ${prim.label}`}
+            className="px-2.5 min-h-[36px] rounded-full border border-[#E2D9C2] bg-[#FAF6E8] hover:bg-[#FEF08A] text-[11px] font-bold text-[#1A1F36] shrink-0"
+          >
+            Ask
+          </button>
+        )}
+      </div>
+    );
+  };
+
   return (
     <section
       data-testid="whiteboard-classroom-stage"
       data-step-index={activeStepIndex}
       data-total-steps={lesson.steps.length}
-      className="fixed inset-0 z-40 w-screen h-screen bg-[#FFFDF7] text-[#161B2E] flex flex-col overflow-hidden"
-      aria-label="Full-Screen AI Whiteboard Classroom"
+      className="fixed inset-0 z-40 w-full h-[100dvh] bg-[#FFFDF7] text-[#161B2E] flex flex-col overflow-hidden"
+      aria-label="Owlet Whiteboard Classroom"
     >
-      {/* TOP-LEFT FLOATING PAPER PILLS: Back | Zoom | Live Stopwatch */}
-      <div className="fixed top-4 left-4 z-30 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onBackHome}
-          aria-label="Back to home"
-          className="w-10 h-10 rounded-full bg-white/95 border border-[#E7E1CF] shadow-sm hover:bg-[#FAF6E8] flex items-center justify-center text-[#1A1F36] transition-colors"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-
-        <div className="inline-flex items-center gap-1.5 h-10 px-3 rounded-full bg-white/95 border border-[#E7E1CF] shadow-sm text-xs font-semibold text-[#1A1F36]">
-          <button
-            type="button"
-            onClick={() => setZoomPercent((z) => Math.max(80, z - 10))}
-            aria-label="Zoom out"
-            className="p-1 rounded-full hover:bg-[#F5F0DF] transition-colors"
-          >
-            <Minus className="w-3.5 h-3.5" />
-          </button>
-          <span className="font-mono-tabular w-10 text-center">{zoomPercent}%</span>
-          <button
-            type="button"
-            onClick={() => setZoomPercent((z) => Math.min(130, z + 10))}
-            aria-label="Zoom in"
-            className="p-1 rounded-full hover:bg-[#F5F0DF] transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        <div
-          data-testid="lecture-stopwatch"
-          className="hidden sm:inline-flex items-center gap-2 h-10 px-3.5 rounded-full bg-white/95 border border-[#E7E1CF] shadow-sm text-xs font-medium text-[#475569]"
-        >
-          <span
-            aria-hidden="true"
-            className={`w-2 h-2 rounded-full ${
-              isLivePlaying && !isWaitingForUser && !lectureCompleted
-                ? 'bg-[#16A34A] animate-pulse'
-                : 'bg-[#D97706]'
-            }`}
-          />
-          <Clock className={`w-3.5 h-3.5 ${isLivePlaying && !isWaitingForUser && !lectureCompleted ? 'text-[#16A34A]' : 'text-[#D97706]'}`} />
-          <span className="font-mono-tabular text-[#1A1F36] font-semibold">{formatStopwatch(elapsedSeconds)}</span>
-          <span className="text-[#94A3B8]">/ {formatStopwatch(targetTotalSec)}</span>
-          <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
-          <span className="font-semibold text-[#1A1F36]">
-            Part {activeStepIndex + 1}/{Math.max(lesson.steps.length, lesson.hasMoreChapters ? targetTotalSteps : lesson.steps.length)}
-          </span>
-          {isLivePlaying && !isWaitingForUser && (revealedCount < (currentStep?.primitives.length ?? 0) || activeWriteProgress < 0.99) ? (
-            <span data-testid="live-writing-badge" className="inline-flex items-center gap-1 text-[#15803D] font-bold">
-              Writing live…
-            </span>
-          ) : isExpandingChapters || waitingForNextSection ? (
-            <span className="inline-flex items-center gap-1 text-[#B45309] font-semibold">
-              <Loader2 className="w-3 h-3 animate-spin" />
-              Writing next notes…
-            </span>
-          ) : null}
-        </div>
-      </div>
-
-      {/* TOP-RIGHT FLOATING PAPER PILLS: AI Board/Scratchpad | Speed | Sound | Export | Quiz | End Lesson */}
-      <div className="fixed top-4 right-4 z-30 flex items-center gap-2">
-        <div className="inline-flex items-center p-1 rounded-full bg-[#F3EFE0]/95 border border-[#E7E1CF] shadow-sm text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setBoardSurfaceMode('ai')}
-            className={`px-3.5 py-1.5 rounded-full transition-all whitespace-nowrap ${
-              boardSurfaceMode === 'ai'
-                ? 'bg-white text-[#1A1F36] shadow-xs'
-                : 'text-[#64748B] hover:text-[#1A1F36]'
-            }`}
-          >
-            Interactive
-          </button>
-          <button
-            type="button"
-            data-testid="tab-scratchpad"
-            onClick={() => setBoardSurfaceMode('scratchpad')}
-            className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full transition-all whitespace-nowrap ${
-              boardSurfaceMode === 'scratchpad'
-                ? 'bg-white text-[#1A1F36] shadow-xs'
-                : 'text-[#64748B] hover:text-[#1A1F36]'
-            }`}
-          >
-            <PenTool className="w-3 h-3" />
-            Scratchpad
-          </button>
-        </div>
-
-        <div className="hidden md:inline-flex items-center gap-1 h-10 px-2 rounded-full bg-white/95 border border-[#E7E1CF] shadow-sm text-xs font-semibold text-[#1A1F36]">
-          <button
-            type="button"
-            onClick={cycleSpeed}
-            aria-label="Change narration speed"
-            className="px-2.5 py-1 rounded-full hover:bg-[#F5F0DF] font-mono-tabular"
-          >
-            {playbackRate}x
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const nextAudio = !audioEnabled;
-              setAudioEnabled(nextAudio);
-              if (!nextAudio) stopAllAudio();
-            }}
-            aria-label={audioEnabled ? 'Mute tutor voice' : 'Unmute tutor voice'}
-            className="p-2 rounded-full hover:bg-[#F5F0DF] transition-colors"
-          >
-            {audioEnabled ? (
-              <Volume2 className={`w-4 h-4 ${isSpeaking ? 'text-[#2563EB]' : 'text-[#1A1F36]'}`} />
-            ) : (
-              <VolumeX className="w-4 h-4 text-[#94A3B8]" />
-            )}
-          </button>
-        </div>
-
-        {(lesson.quiz?.length ?? 0) > 0 && (
-          <button
-            type="button"
-            data-testid="pop-quiz-button"
-            onClick={() => {
-              const nextQ = (lesson.quiz ?? []).find((q) => q.selectedIndex === undefined) ?? lesson.quiz?.[0];
-              if (nextQ) {
-                stopAllAudio();
-                setTriggeredQuizIds((prev) => ({ ...prev, [nextQ.id]: true }));
-                setActiveQuizPopup(nextQ);
-              }
-            }}
-            aria-label="Open live handwritten quiz"
-            title="Live Quiz Check"
-            className="w-10 h-10 rounded-full bg-white/95 border border-[#E7E1CF] shadow-sm hover:bg-[#FEF9C3] flex items-center justify-center text-[#1A1F36] transition-colors"
-          >
-            <HelpCircle className="w-4 h-4" />
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={handleExportPng}
-          aria-label="Export whiteboard PNG"
-          title="Export Board PNG"
-          className="hidden sm:flex w-10 h-10 rounded-full bg-white/95 border border-[#E7E1CF] shadow-sm hover:bg-[#FAF6E8] items-center justify-center text-[#1A1F36] transition-colors"
-        >
-          <Download className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onBackHome}
-          className="h-10 px-4 rounded-full bg-white/95 border border-[#E7E1CF] shadow-sm hover:bg-[#FAF6E8] text-xs font-bold text-[#1A1F36] whitespace-nowrap transition-colors"
-        >
-          End Lesson
-        </button>
-      </div>
-
-      {/* Subtle Floating Banners (Long Lecture / Resume / Error) */}
-      {(longWarning && !warningDismissed) || resumeContext || errorBanner ? (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,680px)] space-y-2 pointer-events-auto">
-          {longWarning && !warningDismissed && (
-            <div
-              role="status"
-              data-testid="long-lecture-warning"
-              className="rounded-2xl px-4 py-2.5 bg-[#FEF9C3]/95 border border-[#FDE047] text-[#713F12] shadow-md flex items-center justify-between gap-3 text-xs"
+      {/* SINGLE COMPACT NON-OVERLAPPING TOP BAR (2 crisp rows on mobile, 1 row on sm+) */}
+      <header className="shrink-0 z-30 border-b border-[#E7E1CF] bg-[#FFFDF7]/98 backdrop-blur-md px-2.5 sm:px-4 py-1.5 sm:py-2">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 max-w-[1600px] mx-auto">
+          {/* Left: Back | Part progress | Stopwatch */}
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 order-1">
+            <button
+              type="button"
+              onClick={onBackHome}
+              aria-label="Back to home"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white border border-[#E7E1CF] hover:bg-[#FAF6E8] flex items-center justify-center text-[#1A1F36] shrink-0"
             >
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-[#CA8A04]" />
-                <span>
-                  <strong>Deep Lecture (~{lesson.estimatedMinutes} min):</strong> New live notes &amp; diagrams stream seamlessly as you learn.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setWarningDismissed(true)}
-                className="px-2.5 py-1 rounded-lg font-bold hover:bg-black/5 shrink-0"
-              >
-                Got it
-              </button>
-            </div>
-          )}
+              <ChevronLeft className="w-4 h-4" />
+            </button>
 
-          {resumeContext && !(resumeContext.isRemediation && currentStep?.isRemediation) && (
-            <div
-              data-testid="resume-lecture-banner"
-              className="rounded-2xl px-4 py-2.5 bg-[#ECFDF5]/95 border border-[#6EE7B7] text-[#065F46] shadow-md flex items-center justify-between gap-3 text-xs"
-            >
+            <span className="inline-flex items-center gap-1.5 px-2.5 h-9 rounded-full bg-white border border-[#E7E1CF] text-xs font-bold text-[#1A1F36] whitespace-nowrap shrink-0">
               <span>
-                <strong>
-                  {resumeContext.isRemediation
-                    ? '1-Step-Below Explanation written on board!'
-                    : 'Clarification written on the board!'}
-                </strong>{' '}
-                {resumeContext.isRemediation ? 'Ready to jump back from' : 'Resume at'}{' '}
-                <em>{resumeContext.title}</em>
+                Part {activeStepIndex + 1}/{totalStepsDisplay}
               </span>
+            </span>
+
+            <div
+              data-testid="lecture-stopwatch"
+              className="hidden md:inline-flex items-center gap-2 h-9 px-3 rounded-full bg-white border border-[#E7E1CF] text-xs font-medium text-[#475569] shrink-0"
+            >
+              <span
+                aria-hidden="true"
+                className={`w-2 h-2 rounded-full ${
+                  isLivePlaying && !isWaitingForUser && !lectureCompleted
+                    ? 'bg-[#16A34A] animate-pulse'
+                    : 'bg-[#D97706]'
+                }`}
+              />
+              <Clock className={`w-3.5 h-3.5 ${isLivePlaying && !isWaitingForUser && !lectureCompleted ? 'text-[#16A34A]' : 'text-[#D97706]'}`} />
+              <span className="font-mono-tabular text-[#1A1F36] font-semibold">{formatStopwatch(elapsedSeconds)}</span>
+              <span className="text-[#64748B]">/ {formatStopwatch(targetTotalSec)}</span>
+              {isLivePlaying && !isWaitingForUser && (revealedCount < (currentStep?.primitives.length ?? 0) || activeWriteProgress < 0.99) ? (
+                <span data-testid="live-writing-badge" className="text-[#15803D] font-bold">
+                  Writing…
+                </span>
+              ) : isExpandingChapters || waitingForNextSection ? (
+                <span className="inline-flex items-center gap-1 text-[#B45309] font-semibold">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  Next notes…
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Segmented Mode Toggles: Row 2 on mobile, inline on sm+ */}
+          <div className="flex items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto sm:ml-auto order-3 sm:order-2">
+            {boardSurfaceMode === 'ai' && (
+              <div
+                role="group"
+                aria-label="Reading mode"
+                className="inline-flex items-center p-0.5 rounded-full bg-[#F3EFE0] border border-[#E7E1CF] text-xs font-semibold"
+              >
+                <button
+                  type="button"
+                  aria-pressed={displayMode === 'focus'}
+                  onClick={() => setDisplayMode('focus')}
+                  className={`inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-full transition-colors whitespace-nowrap ${
+                    displayMode === 'focus'
+                      ? 'bg-white text-[#1A1F36] shadow-2xs'
+                      : 'text-[#475569] hover:text-[#1A1F36]'
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>Focus</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={displayMode === 'canvas'}
+                  onClick={() => setDisplayMode('canvas')}
+                  className={`inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-full transition-colors whitespace-nowrap ${
+                    displayMode === 'canvas'
+                      ? 'bg-white text-[#1A1F36] shadow-2xs'
+                      : 'text-[#475569] hover:text-[#1A1F36]'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>Canvas</span>
+                </button>
+              </div>
+            )}
+
+            <div className="inline-flex items-center p-0.5 rounded-full bg-[#F3EFE0] border border-[#E7E1CF] text-xs font-semibold">
               <button
                 type="button"
-                data-testid={resumeContext.isRemediation ? 'return-main-topic-btn' : undefined}
-                onClick={handleResumeAfterQuery}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1B1D36] text-white text-xs font-bold shrink-0"
+                aria-pressed={boardSurfaceMode === 'ai'}
+                onClick={() => setBoardSurfaceMode('ai')}
+                className={`px-2.5 sm:px-3 min-h-[34px] rounded-full transition-colors whitespace-nowrap ${
+                  boardSurfaceMode === 'ai'
+                    ? 'bg-white text-[#1A1F36] shadow-2xs'
+                    : 'text-[#475569] hover:text-[#1A1F36]'
+                }`}
               >
-                <Play className="w-3 h-3" />
-                {resumeContext.isRemediation ? 'Return to Main Topic' : 'Resume'}
+                Board
+              </button>
+              <button
+                type="button"
+                data-testid="tab-scratchpad"
+                aria-pressed={boardSurfaceMode === 'scratchpad'}
+                onClick={() => setBoardSurfaceMode('scratchpad')}
+                className={`inline-flex items-center gap-1 px-2.5 sm:px-3 min-h-[34px] rounded-full transition-colors whitespace-nowrap ${
+                  boardSurfaceMode === 'scratchpad'
+                    ? 'bg-white text-[#1A1F36] shadow-2xs'
+                    : 'text-[#475569] hover:text-[#1A1F36]'
+                }`}
+              >
+                <PenTool className="w-3 h-3" />
+                <span>Notes</span>
               </button>
             </div>
-          )}
+          </div>
 
-          {errorBanner && (
-            <div
-              role="alert"
-              className="rounded-2xl px-4 py-2.5 bg-[#FFF1F2]/95 border border-[#FDA4AF] text-[#9F1239] shadow-md flex items-center justify-between gap-3 text-xs"
+          {/* Right Quick Actions: Row 1 right on mobile, inline end on sm+ */}
+          <div className="flex items-center gap-1.5 order-2 sm:order-3">
+            {boardSurfaceMode === 'ai' && displayMode === 'canvas' && (
+              <div className="hidden lg:inline-flex items-center gap-1 h-9 px-2 rounded-full bg-white border border-[#E7E1CF] text-xs font-semibold text-[#1A1F36]">
+                <button
+                  type="button"
+                  onClick={() => setZoomPercent((z) => Math.max(80, z - 15))}
+                  aria-label="Zoom out"
+                  className="w-7 h-7 rounded-full hover:bg-[#F5F0DF] flex items-center justify-center"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <span className="font-mono-tabular w-10 text-center">{zoomPercent}%</span>
+                <button
+                  type="button"
+                  onClick={() => setZoomPercent((z) => Math.min(180, z + 15))}
+                  aria-label="Zoom in"
+                  className="w-7 h-7 rounded-full hover:bg-[#F5F0DF] flex items-center justify-center"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Sound Mute/Unmute ALWAYS visible on every viewport including 320px/390px */}
+            <button
+              type="button"
+              onClick={() => {
+                const nextAudio = !audioEnabled;
+                setAudioEnabled(nextAudio);
+                if (!nextAudio) stopAllAudio();
+              }}
+              aria-label={audioEnabled ? 'Mute tutor voice' : 'Unmute tutor voice'}
+              title={audioEnabled ? 'Mute narration' : 'Unmute narration'}
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white border border-[#E7E1CF] hover:bg-[#FAF6E8] flex items-center justify-center text-[#1A1F36] shrink-0"
             >
-              <span>{errorBanner}</span>
-              <button type="button" onClick={() => setErrorBanner(null)} aria-label="Dismiss error">
-                <X className="w-4 h-4" />
+              {audioEnabled ? (
+                <Volume2 className={`w-4 h-4 ${isSpeaking ? 'text-[#2563EB]' : 'text-[#1A1F36]'}`} />
+              ) : (
+                <VolumeX className="w-4 h-4 text-[#64748B]" />
+              )}
+            </button>
+
+            {(lesson.quiz?.length ?? 0) > 0 && (
+              <button
+                type="button"
+                data-testid="pop-quiz-button"
+                onClick={() => {
+                  const nextQ = (lesson.quiz ?? []).find((q) => q.selectedIndex === undefined) ?? lesson.quiz?.[0];
+                  if (nextQ) {
+                    stopAllAudio();
+                    setTriggeredQuizIds((prev) => ({ ...prev, [nextQ.id]: true }));
+                    setActiveQuizPopup(nextQ);
+                  }
+                }}
+                aria-label="Open live quiz"
+                title="Live Quiz Check"
+                className="inline-flex items-center gap-1 px-2.5 sm:px-3 h-9 sm:h-10 rounded-full bg-[#FEF9C3] border border-[#FDE047] hover:bg-[#FEF08A] text-xs font-bold text-[#1A1F36] shrink-0"
+              >
+                <HelpCircle className="w-4 h-4 shrink-0" />
+                <span>Quiz</span>
               </button>
-            </div>
-          )}
+            )}
+
+            <button
+              type="button"
+              onClick={handleExportPng}
+              aria-label="Export whiteboard PNG"
+              title="Export Board PNG"
+              className="hidden sm:flex w-10 h-10 rounded-full bg-white border border-[#E7E1CF] hover:bg-[#FAF6E8] items-center justify-center text-[#1A1F36] shrink-0"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="hidden sm:inline-flex items-center h-10 px-3.5 rounded-full bg-white border border-[#E7E1CF] hover:bg-[#FAF6E8] text-xs font-bold text-[#1A1F36] whitespace-nowrap shrink-0"
+            >
+              End Lesson
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Subtle Non-Overlapping Inline Banners (Long Lecture / Resume / Error) */}
+      {(longWarning && !warningDismissed) || resumeContext || errorBanner ? (
+        <div className="shrink-0 z-20 px-3 sm:px-6 pt-2 space-y-1.5 bg-[#FFFDF7]">
+          <div className="max-w-3xl mx-auto space-y-1.5">
+            {longWarning && !warningDismissed && (
+              <div
+                role="status"
+                data-testid="long-lecture-warning"
+                className="rounded-xl px-3.5 py-2 bg-[#FEF9C3] border border-[#FDE047] text-[#713F12] flex items-center justify-between gap-3 text-xs"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-[#CA8A04]" />
+                  <span>
+                    <strong>Deep Lecture (~{lesson.estimatedMinutes} min):</strong> New notes stream as you progress.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWarningDismissed(true)}
+                  className="px-2.5 min-h-[32px] rounded-lg font-bold hover:bg-black/5 shrink-0"
+                >
+                  Got it
+                </button>
+              </div>
+            )}
+
+            {resumeContext && !(resumeContext.isRemediation && currentStep?.isRemediation) && (
+              <div
+                data-testid="resume-lecture-banner"
+                className="rounded-xl px-3.5 py-2 bg-[#ECFDF5] border border-[#6EE7B7] text-[#065F46] flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <span>
+                  <strong>
+                    {resumeContext.isRemediation ? 'Foundation note added.' : 'Clarification added.'}
+                  </strong>{' '}
+                  Return to <em>{resumeContext.title}</em>
+                </span>
+                <button
+                  type="button"
+                  data-testid={resumeContext.isRemediation ? 'return-main-topic-btn' : undefined}
+                  onClick={handleResumeAfterQuery}
+                  className="inline-flex items-center gap-1.5 px-3.5 min-h-[34px] rounded-full bg-[#1B1D36] text-white text-xs font-bold shrink-0"
+                >
+                  <Play className="w-3 h-3" />
+                  {resumeContext.isRemediation ? 'Return to Main Topic' : 'Resume'}
+                </button>
+              </div>
+            )}
+
+            {errorBanner && (
+              <div
+                role="alert"
+                className="rounded-xl px-3.5 py-2 bg-[#FFF1F2] border border-[#FDA4AF] text-[#9F1239] flex items-center justify-between gap-3 text-xs"
+              >
+                <span>{errorBanner}</span>
+                <button
+                  type="button"
+                  onClick={() => setErrorBanner(null)}
+                  aria-label="Dismiss error"
+                  className="p-1 shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       ) : null}
 
-      {/* FULL-SCREEN WARM-IVORY WHITEBOARD SURFACE (EDGE-TO-EDGE LEFT TO RIGHT, TOP TO BOTTOM!) */}
+      {/* MAIN SCROLLABLE WHITEBOARD / FOCUS / SCRATCHPAD SURFACE */}
       {boardSurfaceMode === 'ai' ? (
-        <div
+        <main
           onClick={() => setSelectedNote(null)}
-          className="flex-1 w-full h-full overflow-y-auto overflow-x-auto notebook-paper"
+          className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-auto notebook-paper"
         >
-          <div
-            className="mx-auto px-4 sm:px-8 pt-24 pb-96 space-y-10 transition-[width] duration-200"
-            style={{ width: `${Math.max(100, zoomPercent)}%`, maxWidth: zoomPercent <= 100 ? '100%' : undefined }}
-          >
-            {visibleSteps.map(
-              ({
-                step,
-                idx,
-                isCurrent,
-                shownPrimitives,
-                totalPrimitives,
-                contentHeight,
-                checkpointQuiz,
-                showHandwrittenQuizOnBoard,
-              }) => {
-                const newestPrim = shownPrimitives[shownPrimitives.length - 1];
-                const isActivelyWriting =
-                  isCurrent &&
-                  isLivePlaying &&
-                  !isWaitingForUser &&
-                  !lectureCompleted &&
-                  (revealedCount < totalPrimitives || activeWriteProgress < 0.99);
-                const penPos =
-                  newestPrim && (isActivelyWriting || (isCurrent && isLivePlaying && isSpeaking && !isWaitingForUser))
-                    ? getLivePenPosition(newestPrim, isActivelyWriting ? activeWriteProgress : 1)
-                    : null;
-
-                return (
+          {displayMode === 'focus' ? (
+            /* MOBILE READING / FOCUS VIEW: crisp legible cards + optional pannable diagram */
+            <div className="max-w-2xl mx-auto px-4 pt-5 pb-12 space-y-6">
+              {visibleSteps.map(
+                ({
+                  step,
+                  idx,
+                  isCurrent,
+                  shownPrimitives,
+                  contentHeight,
+                  checkpointQuiz,
+                  showHandwrittenQuizOnBoard,
+                }) => (
                   <article
                     key={`${step.id}_${idx}`}
                     ref={isCurrent ? currentStepArticleRef : undefined}
-                    className="w-full space-y-6 scroll-mt-24"
+                    className="space-y-4 scroll-mt-4"
                   >
-                    {idx > 0 && <hr className="border-t border-dashed border-[#E6DFC9] my-2" />}
+                    {idx > 0 && <hr className="border-t border-dashed border-[#D8CEB3]" />}
+
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#B45309]">
+                          Part {idx + 1} of {totalStepsDisplay}
+                        </p>
+                        <h2 className="font-display text-2xl font-bold text-[#1A1F36] leading-tight pt-0.5">
+                          {step.title}
+                        </h2>
+                      </div>
+                      {isCurrent && (
+                        <button
+                          type="button"
+                          onClick={() => setShowFocusDiagram((v) => !v)}
+                          className="inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-full border border-[#D8CEB3] bg-white text-xs font-bold text-[#1A1F36]"
+                        >
+                          <LayoutGrid className="w-3.5 h-3.5" />
+                          {showFocusDiagram ? 'Hide diagram' : 'View diagram'}
+                        </button>
+                      )}
+                    </div>
 
                     {step.isRemediation && (
                       <div
                         data-testid="remediation-step-header"
-                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-[#FEF9C3]/80 border border-[#FDE047] text-[#713F12] text-xs"
+                        className="rounded-xl px-3.5 py-2.5 bg-[#FEF9C3] border border-[#FDE047] text-[#713F12] text-xs space-y-2"
                       >
-                        <span>
+                        <p>
                           <strong>1 Step Below Foundation:</strong> Clarifying prerequisite before returning to{' '}
-                          <em>{step.returnToStepTitle || 'Main Topic'}</em>
-                        </span>
+                          <em>{step.returnToStepTitle || 'Main Topic'}</em>.
+                        </p>
                         {isCurrent && resumeContext?.isRemediation && (
                           <button
                             type="button"
                             data-testid="return-main-topic-btn"
                             onClick={handleResumeAfterQuery}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1B1D36] text-white text-xs font-bold"
+                            className="inline-flex items-center gap-1.5 px-3.5 min-h-[36px] rounded-full bg-[#1B1D36] text-white text-xs font-bold"
                           >
                             <ArrowRight className="w-3.5 h-3.5" />
-                            Return to Main Topic ({step.returnToStepTitle || 'Next'})
+                            Return to Main Topic
                           </button>
                         )}
                       </div>
                     )}
 
-                    {/* Full Edge-to-Edge 1400px Handwritten Board SVG + Floating Click-to-Ask Pill */}
-                    <div className="relative w-full">
-                      <svg
-                        ref={isCurrent ? svgRef : undefined}
-                        data-testid={isCurrent ? 'whiteboard-svg' : `whiteboard-svg-step-${idx}`}
-                        viewBox={`0 0 ${BOARD_WIDTH} ${contentHeight}`}
-                        className="w-full h-auto block select-none"
-                        preserveAspectRatio="xMidYMin meet"
-                      >
-                        <defs>
-                          <marker id="ah-arrow" markerWidth="11" markerHeight="11" refX="8" refY="4" orient="auto">
-                            <polygon points="0 0, 9 4, 0 8" fill="currentColor" />
-                          </marker>
-                        </defs>
-
-                        {shownPrimitives.map((prim, pIdx) => {
-                          const isNewest = isCurrent && pIdx === shownPrimitives.length - 1;
-                          return (
+                    {/* Expandable pannable full-size diagram inside Focus mode */}
+                    {isCurrent && showFocusDiagram && (
+                      <div className="rounded-2xl border border-[#D8CEB3] bg-white p-2 overflow-x-auto">
+                        <p className="text-[11px] font-medium text-[#64748B] px-2 pb-1">
+                          Swipe sideways to explore the full diagram
+                        </p>
+                        <svg
+                          ref={svgRef}
+                          data-testid="whiteboard-svg"
+                          viewBox={`0 0 ${BOARD_WIDTH} ${contentHeight}`}
+                          className="min-w-[740px] w-full h-auto block select-none"
+                          preserveAspectRatio="xMidYMin meet"
+                        >
+                          <defs>
+                            <marker id="ah-arrow" markerWidth="11" markerHeight="11" refX="8" refY="4" orient="auto">
+                              <polygon points="0 0, 9 4, 0 8" fill="currentColor" />
+                            </marker>
+                          </defs>
+                          {shownPrimitives.map((prim) => (
                             <BoardPrimitiveRenderer
-                              key={`${prim.id}_${idx}`}
-                              prim={{ ...prim, isCurrentStep: isCurrent }}
-                              writeProgress={isNewest ? activeWriteProgress : 1}
+                              key={`${prim.id}_${idx}_fd`}
+                              prim={{ ...prim, isCurrentStep: true }}
+                              writeProgress={1}
                               isSelected={selectedNote?.stepIdx === idx && selectedNote?.prim.id === prim.id}
                               onSelect={(clickedPrim) => handleSelectBoardNote(idx, clickedPrim, contentHeight)}
                             />
-                          );
-                        })}
+                          ))}
+                        </svg>
+                      </div>
+                    )}
 
-                        {/* Animated Live Writing Pencil Nib tracking the exact character/stroke being written! */}
-                        {penPos && (
-                          <g transform={`translate(${penPos.x}, ${penPos.y})`} className="pen-scribble">
-                            <path
-                              d="M 0 0 L 8 -22 L 24 -38 L 32 -30 L 16 -14 Z"
-                              fill="#FFFDF7"
-                              stroke="#161B2E"
-                              strokeWidth="2.4"
-                              strokeLinejoin="round"
-                            />
-                            <path d="M 0 0 L 4 -10 L 10 -4 Z" fill="#161B2E" />
-                            <line x1="18" y1="-32" x2="26" y2="-24" stroke="#FACC15" strokeWidth="4" />
-                          </g>
-                        )}
-                      </svg>
-
-                      {/* Floating "ASK | Explain this | Simpler | Example" Pill right below selected dashed box */}
-                      {selectedNote && selectedNote.stepIdx === idx && (
-                        <div
-                          data-testid="board-quick-ask-pill"
-                          role="toolbar"
-                          aria-label="Ask about selected whiteboard note"
-                          onClick={(e) => e.stopPropagation()}
-                          style={{
-                            left: `${selectedNote.anchorXPercent}%`,
-                            top: `${selectedNote.anchorYPercent}%`,
-                          }}
-                          className="absolute -translate-x-1/2 mt-1.5 z-20 inline-flex items-center gap-5 sm:gap-6 px-5 sm:px-6 py-2.5 rounded-full bg-white border-[1.5px] border-[#1A1F36] shadow-[0_6px_16px_-4px_rgba(22,27,46,0.22)] whitespace-nowrap"
-                        >
-                          <span className="text-[11px] sm:text-xs font-bold tracking-wider uppercase text-[#64748B] select-none">
-                            ASK
-                          </span>
-                          <button
-                            type="button"
-                            disabled={isInterrupting}
-                            onClick={() =>
-                              void submitInterruptQuestion(
-                                `Explain "${selectedNote.label}" in more detail visually on the board.`
-                              )
-                            }
-                            className="text-sm font-bold text-[#1A1F36] hover:text-[#2563EB] transition-colors disabled:opacity-50"
-                          >
-                            Explain this
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isInterrupting}
-                            onClick={() =>
-                              void submitInterruptQuestion(
-                                `Explain "${selectedNote.label}" much simpler using an intuitive everyday analogy.`
-                              )
-                            }
-                            className="text-sm font-bold text-[#1A1F36] hover:text-[#2563EB] transition-colors disabled:opacity-50"
-                          >
-                            Simpler
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isInterrupting}
-                            onClick={() =>
-                              void submitInterruptQuestion(
-                                `Show a concrete step-by-step worked example of "${selectedNote.label}" on the board.`
-                              )
-                            }
-                            className="text-sm font-bold text-[#1A1F36] hover:text-[#2563EB] transition-colors disabled:opacity-50"
-                          >
-                            Example
-                          </button>
-                        </div>
-                      )}
+                    {/* Readable stacked cards */}
+                    <div className="space-y-3">
+                      {shownPrimitives.map((prim) => renderFocusPrimitive(prim, idx))}
                     </div>
 
-                    {/* HANDWRITTEN QUIZ WRITTEN DIRECTLY ON THE WHITEBOARD! */}
+                    {/* Inline narration script */}
+                    {step.spokenNarration && (
+                      <div className="rounded-2xl bg-[#FAF6E8] border border-[#E7E1CF] px-4 py-3 text-sm text-[#334155] leading-relaxed">
+                        {step.spokenNarration}
+                      </div>
+                    )}
+
+                    {/* Handwritten quiz inline */}
                     {showHandwrittenQuizOnBoard && checkpointQuiz && (
                       <div
                         data-testid="handwritten-board-quiz"
-                        className="pl-2 sm:pl-6 max-w-xl space-y-2.5 font-pen text-[#111827]"
+                        className="rounded-2xl bg-white border border-[#E7E1CF] p-4 space-y-3"
                       >
-                        <p className="text-2xl sm:text-[32px] font-bold leading-snug">
-                          Quick check:
-                        </p>
-                        <p className="text-2xl sm:text-[30px] leading-snug text-[#161B2E]">
-                          {checkpointQuiz.question}
-                        </p>
-                        <div className="space-y-1.5 pt-1">
+                        <p className="text-xs font-bold uppercase tracking-wider text-[#B45309]">Quick check</p>
+                        <p className="text-base font-bold text-[#1A1F36] leading-snug">{checkpointQuiz.question}</p>
+                        <div className="space-y-2">
                           {checkpointQuiz.options.map((opt, oIdx) => {
                             const isSelected = checkpointQuiz.selectedIndex === oIdx;
                             const isCorrect = checkpointQuiz.correctIndex === oIdx;
@@ -1472,25 +1716,18 @@ export function WhiteboardStage({
                                 key={oIdx}
                                 type="button"
                                 onClick={() => handleSelectQuizAnswer(checkpointQuiz.id, oIdx)}
-                                className={`group relative flex items-start gap-2.5 text-left w-full rounded-xl px-3 py-1 transition-colors text-xl sm:text-[27px] leading-snug ${
+                                className={`flex items-start gap-2.5 text-left w-full rounded-xl px-3.5 py-2.5 min-h-[44px] border text-sm transition-colors ${
                                   answered && isCorrect
-                                    ? 'bg-[#FEF08A]/65 text-[#0F172A] font-bold'
+                                    ? 'bg-[#DCFCE7] border-[#4ADE80] text-[#14532D] font-semibold'
                                     : isSelected
-                                      ? 'bg-[#DBEAFE]/70 text-[#1E3A8A] font-bold'
-                                      : 'hover:bg-[#FEF9C3]/45 text-[#1E293B]'
+                                      ? 'bg-[#DBEAFE] border-[#60A5FA] text-[#1E3A8A] font-semibold'
+                                      : 'bg-[#FAF6E8] border-[#E7E1CF] text-[#1A1F36]'
                                 }`}
                               >
-                                {/* Blue hand-drawn left bracket on selected option (just like Attachment 7!) */}
-                                {isSelected && (
-                                  <span
-                                    aria-hidden="true"
-                                    className="absolute -left-2 top-1 bottom-1 w-1.5 rounded-full bg-[#2563EB]"
-                                  />
-                                )}
                                 <span className="font-bold shrink-0">{OPTION_LETTERS[oIdx]})</span>
-                                <span>{opt}</span>
+                                <span className="flex-1">{opt}</span>
                                 {answered && isCorrect && (
-                                  <CheckCircle2 className="w-6 h-6 text-[#15803D] shrink-0 mt-1 ml-1" />
+                                  <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />
                                 )}
                               </button>
                             );
@@ -1499,55 +1736,321 @@ export function WhiteboardStage({
                       </div>
                     )}
                   </article>
-                );
-              }
-            )}
+                )
+              )}
 
-            {/* Buffered Next-Section Loading Note */}
-            {waitingForNextSection && !activeQuizPopup && !waitingForSocratic && (
-              <div className="pl-2 sm:pl-6 py-3 flex items-center gap-3 font-pen text-[#B45309]">
-                <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-                <p className="text-2xl font-bold">
-                  Owl Tutor is preparing the next whiteboard section…
-                </p>
+              {waitingForNextSection && !activeQuizPopup && !waitingForSocratic && (
+                <div className="py-3 flex items-center gap-2.5 text-sm font-semibold text-[#B45309]">
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  <span>Preparing the next whiteboard section…</span>
+                </div>
+              )}
+
+              {lectureCompleted && !activeQuizPopup && !waitingForSocratic && (
+                <div className="rounded-2xl bg-[#ECFDF5] border border-[#6EE7B7] p-4 space-y-3">
+                  <p className="text-sm font-bold text-[#065F46]">
+                    All sections covered. Ask any follow-up below or replay from the start.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      spokenStepKeyRef.current = null;
+                      audioDoneMapRef.current = {};
+                      spokenQuizIdsRef.current = {};
+                      setActiveStepIndex(0);
+                      setElapsedSeconds(0);
+                      setTriggeredQuizIds({});
+                      setRevealedDontKnowIds({});
+                      setSocraticClearedSteps({});
+                      setActiveQuizPopup(null);
+                      setWaitingForNextSection(false);
+                      setLectureCompleted(false);
+                      setReplayNonce((n) => n + 1);
+                    }}
+                    className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-full bg-[#1B1D36] text-white text-xs font-bold"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Replay Lesson
+                  </button>
+                </div>
+              )}
+
+              <div ref={scrollAnchorRef} className="h-4" />
+            </div>
+          ) : (
+            /* CANVAS MODE: Broad 1400px SVG whiteboard (with deliberate pan/zoom on narrow screens) */
+            <div className="px-3 sm:px-8 pt-5 pb-16 space-y-10">
+              <div className="lg:hidden flex items-center justify-between gap-2 text-xs text-[#475569] bg-white/90 border border-[#E7E1CF] rounded-full px-3 py-1.5 w-fit">
+                <span>Pan diagram →</span>
+                <div className="inline-flex items-center gap-1 pl-2 border-l border-[#E7E1CF]">
+                  <button
+                    type="button"
+                    onClick={() => setZoomPercent((z) => Math.max(80, z - 15))}
+                    aria-label="Zoom out"
+                    className="w-7 h-7 rounded-full hover:bg-[#F5F0DF] flex items-center justify-center"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="font-mono-tabular w-9 text-center font-semibold">{zoomPercent}%</span>
+                  <button
+                    type="button"
+                    onClick={() => setZoomPercent((z) => Math.min(180, z + 15))}
+                    aria-label="Zoom in"
+                    className="w-7 h-7 rounded-full hover:bg-[#F5F0DF] flex items-center justify-center"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-            )}
 
-            {/* Lecture Complete Note directly on the ivory paper */}
-            {lectureCompleted && !activeQuizPopup && !waitingForSocratic && (
-              <div className="pl-2 sm:pl-6 py-4 flex flex-wrap items-center gap-4 font-pen">
-                <p className="text-2xl sm:text-3xl font-bold text-[#15803D]">
-                  All sections covered! Ask any follow-up below or replay from the top.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    spokenStepKeyRef.current = null;
-                    audioDoneMapRef.current = {};
-                    spokenQuizIdsRef.current = {};
-                    setActiveStepIndex(0);
-                    setElapsedSeconds(0);
-                    setTriggeredQuizIds({});
-                    setRevealedDontKnowIds({});
-                    setSocraticClearedSteps({});
-                    setActiveQuizPopup(null);
-                    setWaitingForNextSection(false);
-                    setLectureCompleted(false);
-                    setReplayNonce((n) => n + 1);
-                  }}
-                  className="font-sans inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#1B1D36] text-white text-xs font-bold hover:bg-[#25284A]"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Replay Lesson
-                </button>
+              <div
+                className="mx-auto min-w-[760px] md:min-w-0 space-y-10 transition-[width] duration-200"
+                style={{ width: `${Math.max(100, zoomPercent)}%`, maxWidth: zoomPercent <= 100 ? '100%' : undefined }}
+              >
+                {visibleSteps.map(
+                  ({
+                    step,
+                    idx,
+                    isCurrent,
+                    shownPrimitives,
+                    totalPrimitives,
+                    contentHeight,
+                    checkpointQuiz,
+                    showHandwrittenQuizOnBoard,
+                  }) => {
+                    const newestPrim = shownPrimitives[shownPrimitives.length - 1];
+                    const isActivelyWriting =
+                      !prefersReducedMotionNow() &&
+                      isCurrent &&
+                      isLivePlaying &&
+                      !isWaitingForUser &&
+                      !lectureCompleted &&
+                      (revealedCount < totalPrimitives || activeWriteProgress < 0.99);
+                    const penPos =
+                      newestPrim && (isActivelyWriting || (!prefersReducedMotionNow() && isCurrent && isLivePlaying && isSpeaking && !isWaitingForUser))
+                        ? getLivePenPosition(newestPrim, isActivelyWriting ? activeWriteProgress : 1)
+                        : null;
+
+                    return (
+                      <article
+                        key={`${step.id}_${idx}`}
+                        ref={isCurrent ? currentStepArticleRef : undefined}
+                        className="w-full space-y-6 scroll-mt-6"
+                      >
+                        {idx > 0 && <hr className="border-t border-dashed border-[#E6DFC9] my-2" />}
+
+                        {step.isRemediation && (
+                          <div
+                            data-testid="remediation-step-header"
+                            className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-[#FEF9C3]/85 border border-[#FDE047] text-[#713F12] text-xs"
+                          >
+                            <span>
+                              <strong>1 Step Below Foundation:</strong> Clarifying prerequisite before returning to{' '}
+                              <em>{step.returnToStepTitle || 'Main Topic'}</em>
+                            </span>
+                            {isCurrent && resumeContext?.isRemediation && (
+                              <button
+                                type="button"
+                                data-testid="return-main-topic-btn"
+                                onClick={handleResumeAfterQuery}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1B1D36] text-white text-xs font-bold"
+                              >
+                                <ArrowRight className="w-3.5 h-3.5" />
+                                Return to Main Topic ({step.returnToStepTitle || 'Next'})
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="relative w-full">
+                          <svg
+                            ref={isCurrent ? svgRef : undefined}
+                            data-testid={isCurrent ? 'whiteboard-svg' : `whiteboard-svg-step-${idx}`}
+                            viewBox={`0 0 ${BOARD_WIDTH} ${contentHeight}`}
+                            className="w-full h-auto block select-none"
+                            preserveAspectRatio="xMidYMin meet"
+                          >
+                            <defs>
+                              <marker id="ah-arrow" markerWidth="11" markerHeight="11" refX="8" refY="4" orient="auto">
+                                <polygon points="0 0, 9 4, 0 8" fill="currentColor" />
+                              </marker>
+                            </defs>
+
+                            {shownPrimitives.map((prim, pIdx) => {
+                              const isNewest = isCurrent && pIdx === shownPrimitives.length - 1;
+                              return (
+                                <BoardPrimitiveRenderer
+                                  key={`${prim.id}_${idx}`}
+                                  prim={{ ...prim, isCurrentStep: isCurrent }}
+                                  writeProgress={isNewest ? activeWriteProgress : 1}
+                                  isSelected={selectedNote?.stepIdx === idx && selectedNote?.prim.id === prim.id}
+                                  onSelect={(clickedPrim) => handleSelectBoardNote(idx, clickedPrim, contentHeight)}
+                                />
+                              );
+                            })}
+
+                            {penPos && (
+                              <g transform={`translate(${penPos.x}, ${penPos.y})`} className="pen-scribble">
+                                <path
+                                  d="M 0 0 L 8 -22 L 24 -38 L 32 -30 L 16 -14 Z"
+                                  fill="#FFFDF7"
+                                  stroke="#161B2E"
+                                  strokeWidth="2.4"
+                                  strokeLinejoin="round"
+                                />
+                                <path d="M 0 0 L 4 -10 L 10 -4 Z" fill="#161B2E" />
+                                <line x1="18" y1="-32" x2="26" y2="-24" stroke="#FACC15" strokeWidth="4" />
+                              </g>
+                            )}
+                          </svg>
+
+                          {selectedNote && selectedNote.stepIdx === idx && (
+                            <div
+                              data-testid="board-quick-ask-pill"
+                              role="toolbar"
+                              aria-label="Ask about selected whiteboard note"
+                              onClick={(e) => e.stopPropagation()}
+                              style={{
+                                left: `${selectedNote.anchorXPercent}%`,
+                                top: `${selectedNote.anchorYPercent}%`,
+                              }}
+                              className="absolute -translate-x-1/2 mt-1.5 z-20 inline-flex items-center gap-4 sm:gap-6 px-5 py-2.5 rounded-full bg-white border-[1.5px] border-[#1A1F36] shadow-[0_6px_16px_-4px_rgba(22,27,46,0.22)] whitespace-nowrap"
+                            >
+                              <span className="text-[11px] font-bold tracking-wider uppercase text-[#64748B] select-none">
+                                ASK
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isInterrupting}
+                                onClick={() =>
+                                  void submitInterruptQuestion(
+                                    `Explain "${selectedNote.label}" in more detail visually on the board.`
+                                  )
+                                }
+                                className="text-sm font-bold text-[#1A1F36] hover:text-[#2563EB] disabled:opacity-50"
+                              >
+                                Explain this
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isInterrupting}
+                                onClick={() =>
+                                  void submitInterruptQuestion(
+                                    `Explain "${selectedNote.label}" much simpler using an intuitive everyday analogy.`
+                                  )
+                                }
+                                className="text-sm font-bold text-[#1A1F36] hover:text-[#2563EB] disabled:opacity-50"
+                              >
+                                Simpler
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isInterrupting}
+                                onClick={() =>
+                                  void submitInterruptQuestion(
+                                    `Show a concrete step-by-step worked example of "${selectedNote.label}" on the board.`
+                                  )
+                                }
+                                className="text-sm font-bold text-[#1A1F36] hover:text-[#2563EB] disabled:opacity-50"
+                              >
+                                Example
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {showHandwrittenQuizOnBoard && checkpointQuiz && (
+                          <div
+                            data-testid="handwritten-board-quiz"
+                            className="pl-2 sm:pl-6 max-w-xl space-y-2.5 font-pen text-[#111827]"
+                          >
+                            <p className="text-2xl sm:text-[32px] font-bold leading-snug">Quick check:</p>
+                            <p className="text-2xl sm:text-[30px] leading-snug text-[#161B2E]">
+                              {checkpointQuiz.question}
+                            </p>
+                            <div className="space-y-1.5 pt-1">
+                              {checkpointQuiz.options.map((opt, oIdx) => {
+                                const isSelected = checkpointQuiz.selectedIndex === oIdx;
+                                const isCorrect = checkpointQuiz.correctIndex === oIdx;
+                                const answered = checkpointQuiz.selectedIndex !== undefined;
+                                return (
+                                  <button
+                                    key={oIdx}
+                                    type="button"
+                                    onClick={() => handleSelectQuizAnswer(checkpointQuiz.id, oIdx)}
+                                    className={`group relative flex items-start gap-2.5 text-left w-full rounded-xl px-3 py-1 transition-colors text-xl sm:text-[27px] leading-snug ${
+                                      answered && isCorrect
+                                        ? 'bg-[#FEF08A]/65 text-[#0F172A] font-bold'
+                                        : isSelected
+                                          ? 'bg-[#DBEAFE]/70 text-[#1E3A8A] font-bold'
+                                          : 'hover:bg-[#FEF9C3]/45 text-[#1E293B]'
+                                    }`}
+                                  >
+                                    {isSelected && (
+                                      <span
+                                        aria-hidden="true"
+                                        className="absolute -left-2 top-1 bottom-1 w-1.5 rounded-full bg-[#2563EB]"
+                                      />
+                                    )}
+                                    <span className="font-bold shrink-0">{OPTION_LETTERS[oIdx]})</span>
+                                    <span>{opt}</span>
+                                    {answered && isCorrect && (
+                                      <CheckCircle2 className="w-6 h-6 text-[#15803D] shrink-0 mt-1 ml-1" />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </article>
+                    );
+                  }
+                )}
+
+                {waitingForNextSection && !activeQuizPopup && !waitingForSocratic && (
+                  <div className="pl-2 sm:pl-6 py-3 flex items-center gap-3 font-pen text-[#B45309]">
+                    <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                    <p className="text-2xl font-bold">Owl Tutor is preparing the next whiteboard section…</p>
+                  </div>
+                )}
+
+                {lectureCompleted && !activeQuizPopup && !waitingForSocratic && (
+                  <div className="pl-2 sm:pl-6 py-4 flex flex-wrap items-center gap-4 font-pen">
+                    <p className="text-2xl sm:text-3xl font-bold text-[#15803D]">
+                      All sections covered! Ask any follow-up below or replay from the top.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        spokenStepKeyRef.current = null;
+                        audioDoneMapRef.current = {};
+                        spokenQuizIdsRef.current = {};
+                        setActiveStepIndex(0);
+                        setElapsedSeconds(0);
+                        setTriggeredQuizIds({});
+                        setRevealedDontKnowIds({});
+                        setSocraticClearedSteps({});
+                        setActiveQuizPopup(null);
+                        setWaitingForNextSection(false);
+                        setLectureCompleted(false);
+                        setReplayNonce((n) => n + 1);
+                      }}
+                      className="font-sans inline-flex items-center gap-2 px-4 min-h-[44px] rounded-full bg-[#1B1D36] text-white text-xs font-bold hover:bg-[#25284A]"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Replay Lesson
+                    </button>
+                  </div>
+                )}
+
+                <div ref={scrollAnchorRef} className="h-4" />
               </div>
-            )}
-
-            <div ref={scrollAnchorRef} className="h-4" />
-          </div>
-        </div>
+            </div>
+          )}
+        </main>
       ) : (
-        <div className="flex-1 w-full h-full pt-20 pb-8 px-4 sm:px-8 overflow-y-auto notebook-paper">
+        <main className="flex-1 min-h-0 w-full py-5 px-3 sm:px-8 overflow-y-auto notebook-paper pb-safe">
           <div className="max-w-[1440px] mx-auto">
             <UserScratchpad
               title={`${lesson.title} — Student Notes`}
@@ -1555,248 +2058,352 @@ export function WhiteboardStage({
               onChangeAnnotations={onUpdateScratchpad}
             />
           </div>
-        </div>
+        </main>
       )}
 
-      {/* BOTTOM-LEFT FLOATING PIXAR TUTOR AVATAR (Switches to Pointing Avatar during Quiz!) */}
-      {boardSurfaceMode === 'ai' && (
-        <div className="fixed bottom-5 left-5 z-30 flex items-center gap-2.5">
-          <div className="relative">
-            <button
-              type="button"
-              data-testid="whiteboard-tutor-avatar"
-              onClick={() => inputRef.current?.focus()}
-              aria-label="Ask AI Whiteboard Tutor a question"
-              className={`w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden bg-[#FFFDF7] shadow-xl transition-all duration-300 ${
-                activeQuizPopup || waitingForSocratic
-                  ? 'ring-4 ring-[#FACC15] scale-110'
-                  : isSpeaking || (isLivePlaying && activeWriteProgress < 0.99)
-                    ? 'ring-4 ring-[#22C55E]'
-                    : 'ring-2 ring-[#E7E1CF]'
-              }`}
-            >
-              <img
-                src={activeQuizPopup || waitingForSocratic ? QUIZ_POINTER_AVATAR : WHITEBOARD_TUTOR_AVATAR}
-                alt={activeQuizPopup || waitingForSocratic ? 'Owl Tutor pointing to you for your quiz answer' : 'Owl Tutor'}
-                className="w-full h-full object-cover object-top"
-              />
-            </button>
-            {(activeQuizPopup || waitingForSocratic) && (
-              <div
-                data-testid="quiz-user-pointer"
-                className="absolute -top-2 -right-4 px-2.5 py-0.5 rounded-full bg-[#FACC15] text-[#1A1F36] text-[11px] font-extrabold shadow-md flex items-center gap-1 pointer-nudge whitespace-nowrap border border-[#1A1F36]/20"
-              >
-                <span>Your turn</span>
-                <ArrowRight className="w-3 h-3" />
+      {/* CENTERED SCROLLABLE QUIZ POPUP (never clipped behind top bar or bottom dock) */}
+      {boardSurfaceMode === 'ai' && activeQuizPopup && (
+        <div className="fixed inset-0 z-50 bg-[#1B1D36]/30 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6">
+          <div
+            role="dialog"
+            aria-modal="true"
+            data-testid="live-quiz-popup"
+            className="w-full max-w-[600px] max-h-[82dvh] overflow-y-auto rounded-[24px] bg-white border border-[#E8E2D2] shadow-[0_24px_60px_-14px_rgba(22,27,46,0.32)] p-4 sm:p-6 space-y-3.5 text-[#1A1F36]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="relative w-10 h-10 rounded-full overflow-hidden ring-2 ring-[#FACC15] shrink-0">
+                  <img
+                    src={QUIZ_POINTER_AVATAR}
+                    alt="Owl Tutor quiz prompt"
+                    className="w-full h-full object-cover object-top"
+                  />
+                </div>
+                <div>
+                  <span
+                    data-testid="quiz-user-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FACC15] text-[#1A1F36] text-[10px] font-extrabold"
+                  >
+                    Your turn
+                  </span>
+                </div>
               </div>
-            )}
-          </div>
-        </div>
-      )}
+              <button
+                type="button"
+                aria-label="Close quiz"
+                onClick={() => setActiveQuizPopup(null)}
+                className="w-9 h-9 rounded-full hover:bg-[#F5F0DF] flex items-center justify-center text-[#475569] shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-      {/* BOTTOM-CENTER FLOATING WHITE INTERACTIVE QUIZ / TUTOR CAPTION CARD (matches ahaboard.ai!) */}
-      {boardSurfaceMode === 'ai' && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,630px)]">
-          {activeQuizPopup ? (
-            <div
-              role="dialog"
-              aria-modal="false"
-              data-testid="live-quiz-popup"
-              className="rounded-[26px] bg-white border border-[#E8E2D2] shadow-[0_20px_54px_-12px_rgba(22,27,46,0.22)] p-5 sm:p-6 space-y-3.5 text-[#1A1F36]"
-            >
-              <h2 className="text-center text-base sm:text-lg font-bold leading-snug text-[#1A1F36] px-2">
-                {activeQuizPopup.question}
-              </h2>
+            <h2 className="text-base sm:text-lg font-bold leading-snug text-[#1A1F36]">
+              {activeQuizPopup.question}
+            </h2>
 
-              {/* Warm Cream Selectable Radio Option Cards (matching Attachment 7!) */}
-              <fieldset className="space-y-2">
-                <legend className="sr-only">Choose the best answer</legend>
-                {activeQuizPopup.options.map((opt, idx) => {
-                  const answered =
-                    activeQuizPopup.selectedIndex !== undefined || Boolean(revealedDontKnowIds[activeQuizPopup.id]);
-                  const isSelected = activeQuizPopup.selectedIndex === idx;
-                  const isCorrect = activeQuizPopup.correctIndex === idx;
-                  return (
-                    <label
-                      key={idx}
-                      className={`flex items-center gap-3 w-full px-4 py-3 rounded-2xl cursor-pointer transition-all text-sm border ${
+            <fieldset className="space-y-2">
+              <legend className="sr-only">Choose the best answer</legend>
+              {activeQuizPopup.options.map((opt, idx) => {
+                const answered =
+                  activeQuizPopup.selectedIndex !== undefined || Boolean(revealedDontKnowIds[activeQuizPopup.id]);
+                const isSelected = activeQuizPopup.selectedIndex === idx;
+                const isCorrect = activeQuizPopup.correctIndex === idx;
+                return (
+                  <label
+                    key={idx}
+                    className={`flex items-center gap-3 w-full px-3.5 py-2.5 min-h-[48px] rounded-2xl cursor-pointer transition-all text-sm border ${
+                      answered && isCorrect
+                        ? 'bg-[#DCFCE7] border-[#4ADE80] font-semibold text-[#14532D]'
+                        : answered && isSelected && !isCorrect
+                          ? 'bg-[#FFE4E6] border-[#FB7185] text-[#881337]'
+                          : isSelected
+                            ? 'bg-[#EAE2C6] border-[#1B1D36]/40 font-semibold text-[#1A1F36]'
+                            : 'bg-[#F4EFE0] hover:bg-[#ECE5CE] border-transparent text-[#1A1F36] font-medium'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={`live_mcq_${activeQuizPopup.id}`}
+                      value={idx}
+                      checked={isSelected}
+                      onChange={() => handleSelectQuizAnswer(activeQuizPopup.id, idx)}
+                      className="sr-only"
+                    />
+                    <span
+                      className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
                         answered && isCorrect
-                          ? 'bg-[#DCFCE7] border-[#4ADE80] font-semibold text-[#14532D]'
+                          ? 'bg-[#16A34A] text-white'
                           : answered && isSelected && !isCorrect
-                            ? 'bg-[#FFE4E6] border-[#FB7185] text-[#881337]'
-                            : isSelected
-                              ? 'bg-[#EAE2C6] border-[#1B1D36]/40 font-semibold text-[#1A1F36]'
-                              : 'bg-[#F4EFE0] hover:bg-[#ECE5CE] border-transparent text-[#1A1F36] font-medium'
+                            ? 'bg-[#E11D48] text-white'
+                            : 'bg-white text-[#1A1F36]'
                       }`}
                     >
-                      <input
-                        type="radio"
-                        name={`live_mcq_${activeQuizPopup.id}`}
-                        value={idx}
-                        checked={isSelected}
-                        onChange={() => handleSelectQuizAnswer(activeQuizPopup.id, idx)}
-                        className="sr-only"
-                      />
-                      <span
-                        className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 shadow-2xs ${
-                          answered && isCorrect
-                            ? 'bg-[#16A34A] text-white'
-                            : answered && isSelected && !isCorrect
-                              ? 'bg-[#E11D48] text-white'
-                              : 'bg-white text-[#1A1F36]'
-                        }`}
-                      >
-                        {OPTION_LETTERS[idx] || idx + 1}
-                      </span>
-                      <span className="flex-1 leading-snug">{opt}</span>
-                      {answered && isCorrect && <CheckCircle2 className="w-4 h-4 text-[#16A34A] shrink-0" />}
-                      {answered && isSelected && !isCorrect && <XCircle className="w-4 h-4 text-[#E11D48] shrink-0" />}
-                    </label>
-                  );
-                })}
-              </fieldset>
+                      {OPTION_LETTERS[idx] || idx + 1}
+                    </span>
+                    <span className="flex-1 leading-snug">{opt}</span>
+                    {answered && isCorrect && <CheckCircle2 className="w-4 h-4 text-[#16A34A] shrink-0" />}
+                    {answered && isSelected && !isCorrect && <XCircle className="w-4 h-4 text-[#E11D48] shrink-0" />}
+                  </label>
+                );
+              })}
+            </fieldset>
 
-              {/* Explanation / 1-Step-Below Remediation / Continue CTA */}
-              {activeQuizPopup.selectedIndex !== undefined || revealedDontKnowIds[activeQuizPopup.id] ? (
-                <div className="space-y-3 pt-1">
-                  <div className="rounded-2xl px-4 py-2.5 bg-[#FAF7EB] border border-[#EAE4D2] text-xs text-[#334155] leading-relaxed space-y-1">
-                    {activeQuizPopup.selectedIndex !== undefined &&
-                      activeQuizPopup.selectedIndex !== activeQuizPopup.correctIndex && (
-                        <p className="text-[#B45309] font-semibold">
-                          Drawing a simpler 1-step-below visual breakdown on your whiteboard…
-                        </p>
-                      )}
-                    <p>
-                      <strong className="text-[#15803D]">Explanation:</strong> {activeQuizPopup.explanation}
-                    </p>
-                    <p className="text-[#64748B]">
-                      <strong>Watch out:</strong> {activeQuizPopup.trapNote}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-center gap-2.5">
-                    {activeQuizPopup.selectedIndex !== activeQuizPopup.correctIndex && (
-                      <button
-                        type="button"
-                        data-testid="remediate-step-below-btn"
-                        disabled={isRemediatingQuiz}
-                        onClick={() => void handleRemediateWrongQuiz(activeQuizPopup, activeQuizPopup.selectedIndex)}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-bold shadow-sm transition-colors disabled:opacity-60"
-                      >
-                        {isRemediatingQuiz ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        )}
-                        {isRemediatingQuiz ? 'Drawing Step Below…' : 'Explain 1 Step Below'}
-                      </button>
+            {activeQuizPopup.selectedIndex !== undefined || revealedDontKnowIds[activeQuizPopup.id] ? (
+              <div className="space-y-3 pt-1">
+                <div className="rounded-2xl px-4 py-2.5 bg-[#FAF7EB] border border-[#EAE4D2] text-xs text-[#334155] leading-relaxed space-y-1">
+                  {activeQuizPopup.selectedIndex !== undefined &&
+                    activeQuizPopup.selectedIndex !== activeQuizPopup.correctIndex && (
+                      <p className="text-[#B45309] font-semibold">
+                        Drawing a simpler 1-step-below visual breakdown on your whiteboard…
+                      </p>
                     )}
+                  <p>
+                    <strong className="text-[#15803D]">Explanation:</strong> {activeQuizPopup.explanation}
+                  </p>
+                  <p className="text-[#64748B]">
+                    <strong>Watch out:</strong> {activeQuizPopup.trapNote}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {activeQuizPopup.selectedIndex !== activeQuizPopup.correctIndex && (
                     <button
                       type="button"
-                      data-testid="quiz-resume-button"
-                      onClick={handleResumeFromQuizPopup}
-                      className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#1B1D36] hover:bg-[#25284A] text-white text-xs font-bold shadow-sm transition-colors"
+                      data-testid="remediate-step-below-btn"
+                      disabled={isRemediatingQuiz}
+                      onClick={() => void handleRemediateWrongQuiz(activeQuizPopup, activeQuizPopup.selectedIndex)}
+                      className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-full bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-bold disabled:opacity-60"
                     >
-                      <Play className="w-3.5 h-3.5" />
-                      Continue Lesson
+                      {isRemediatingQuiz ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArrowRight className="w-3.5 h-3.5" />}
+                      {isRemediatingQuiz ? 'Drawing Step Below…' : 'Explain 1 Step Below'}
                     </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center justify-center gap-4 pt-0.5">
-                  <button
-                    type="button"
-                    disabled={isRemediatingQuiz}
-                    onClick={() => {
-                      setRevealedDontKnowIds((prev) => ({ ...prev, [activeQuizPopup.id]: true }));
-                      void handleRemediateWrongQuiz(activeQuizPopup, undefined);
-                    }}
-                    className="text-xs font-semibold text-[#64748B] hover:text-[#1A1F36] transition-colors disabled:opacity-50"
-                  >
-                    {isRemediatingQuiz ? 'Explaining 1 step below…' : "I don't know (Explain 1 Step Below)"}
-                  </button>
+                  )}
                   <button
                     type="button"
                     data-testid="quiz-resume-button"
                     onClick={handleResumeFromQuizPopup}
-                    className="text-xs font-semibold text-[#94A3B8] hover:text-[#1A1F36] transition-colors"
+                    className="inline-flex items-center gap-2 px-5 min-h-[44px] rounded-full bg-[#1B1D36] hover:bg-[#25284A] text-white text-xs font-bold"
                   >
-                    Skip
+                    <Play className="w-3.5 h-3.5" />
+                    Continue Lesson
                   </button>
                 </div>
-              )}
-
-              {/* Inline Message Composer right inside Quiz Card (matches Attachment 7!) */}
-              <form
-                onSubmit={handleInterruptSubmit}
-                className="flex items-center gap-2 rounded-full border border-[#E8E2D2] bg-[#FFFDF9] p-1.5 pr-2"
-              >
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-0.5">
                 <button
                   type="button"
-                  onClick={toggleVoiceMic}
-                  aria-label={isListening ? 'Stop voice input' : 'Speak question'}
-                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-all shadow-xs ${
-                    isListening ? 'bg-[#E11D48] text-white animate-pulse' : 'bg-[#D90429] hover:bg-[#EF233C] text-white'
-                  }`}
+                  disabled={isRemediatingQuiz}
+                  onClick={() => {
+                    setRevealedDontKnowIds((prev) => ({ ...prev, [activeQuizPopup.id]: true }));
+                    void handleRemediateWrongQuiz(activeQuizPopup, undefined);
+                  }}
+                  className="text-xs font-semibold text-[#475569] hover:text-[#1A1F36] min-h-[40px] px-2 disabled:opacity-50"
                 >
-                  {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                  {isRemediatingQuiz ? 'Explaining 1 step below…' : "I don't know"}
                 </button>
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={interruptInput}
-                  onChange={(e) => setInterruptInput(e.target.value)}
-                  placeholder="Type a message"
-                  className="flex-1 bg-transparent px-2 text-sm text-[#1A1F36] placeholder:text-[#94A3B8] focus:outline-none"
+                <button
+                  type="button"
+                  data-testid="quiz-resume-button"
+                  onClick={handleResumeFromQuizPopup}
+                  className="text-xs font-semibold text-[#64748B] hover:text-[#1A1F36] min-h-[40px] px-2"
+                >
+                  Skip
+                </button>
+              </div>
+            )}
+
+            <form
+              onSubmit={handleInterruptSubmit}
+              className="flex items-center gap-2 rounded-full border border-[#E8E2D2] bg-[#FFFDF9] p-1.5 pr-2"
+            >
+              <button
+                type="button"
+                onClick={toggleVoiceMic}
+                aria-label={isListening ? 'Stop voice input' : 'Speak question'}
+                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                  isListening ? 'bg-[#E11D48] text-white animate-pulse' : 'bg-[#D90429] hover:bg-[#EF233C] text-white'
+                }`}
+              >
+                {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
+              <input
+                type="text"
+                value={interruptInput}
+                onChange={(e) => setInterruptInput(e.target.value)}
+                placeholder="Ask about this question"
+                className="flex-1 min-w-0 bg-transparent px-2 text-sm text-[#1A1F36] placeholder:text-[#94A3B8] focus:outline-none"
+              />
+              {interruptInput.trim() && (
+                <button
+                  type="submit"
+                  disabled={isInterrupting}
+                  aria-label="Send message"
+                  className="w-9 h-9 rounded-full bg-[#1B1D36] text-white flex items-center justify-center shrink-0"
+                >
+                  {isInterrupting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                </button>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* UNIFIED NON-OVERLAPPING BOTTOM DOCK (reserves space for controls & mobile keyboard) */}
+      {boardSurfaceMode === 'ai' && (
+        <footer className="shrink-0 z-30 border-t border-[#E7E1CF] bg-[#FFFDF7]/98 backdrop-blur-md px-3 sm:px-5 py-2.5 pb-safe">
+          <div className="max-w-[1440px] mx-auto flex flex-col md:flex-row md:items-center gap-2.5 md:gap-4">
+            {/* Row 1 (mobile) / Left+Right split (desktop) */}
+            <div className="flex items-center gap-2.5 md:contents">
+              {/* Owl Tutor Avatar */}
+              <button
+                type="button"
+                data-testid="whiteboard-tutor-avatar"
+                onClick={() => inputRef.current?.focus()}
+                aria-label="Ask Owl Tutor a question"
+                className={`relative w-11 h-11 md:w-14 md:h-14 rounded-full overflow-hidden bg-[#FFFDF7] shadow-sm shrink-0 transition-all md:order-1 ${
+                  waitingForSocratic
+                    ? 'ring-4 ring-[#FACC15]'
+                    : isSpeaking || (isLivePlaying && activeWriteProgress < 0.99)
+                      ? 'ring-3 ring-[#22C55E]'
+                      : 'ring-2 ring-[#E7E1CF]'
+                }`}
+              >
+                <img
+                  src={waitingForSocratic ? QUIZ_POINTER_AVATAR : WHITEBOARD_TUTOR_AVATAR}
+                  alt="Owl Tutor"
+                  className="w-full h-full object-cover object-top"
                 />
-                {interruptInput.trim() && (
+              </button>
+
+              {/* Mobile Caption (desktop caption renders inside center column below) */}
+              <div className="flex-1 min-w-0 md:hidden">
+                {waitingForSocratic && currentStep?.socraticPrompt ? (
                   <button
-                    type="submit"
-                    disabled={isInterrupting}
-                    aria-label="Send message"
-                    className="w-8 h-8 rounded-full bg-[#1B1D36] text-white flex items-center justify-center shrink-0"
+                    type="button"
+                    onClick={() => {
+                      setSocraticClearedSteps((prev) => ({ ...prev, [currentStep.id]: true }));
+                      setWaitingForSocratic(false);
+                    }}
+                    className="text-left text-xs font-bold text-[#1A1F36] line-clamp-2 underline underline-offset-2"
                   >
-                    {isInterrupting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                    {currentStep.socraticPrompt} · Tap to continue
                   </button>
-                )}
-              </form>
-            </div>
-          ) : (
-            /* Live Spoken Caption + Message Composer Pill (matches Attachments 5 & 6!) */
-            <div className="rounded-[26px] bg-white/96 backdrop-blur-md border border-[#E8E2D2] shadow-[0_18px_46px_-14px_rgba(22,27,46,0.16)] px-5 py-4 space-y-3 text-center">
-              {waitingForSocratic && currentStep?.socraticPrompt ? (
-                <div data-testid="socratic-wait-card" className="space-y-2">
-                  <p className="text-sm sm:text-base font-bold text-[#1A1F36] leading-snug">
-                    {currentStep.socraticPrompt}
+                ) : (
+                  <p className="text-xs leading-snug text-[#475569] line-clamp-2">
+                    <strong className="font-bold text-[#1A1F36]">{captionParts.lead}</strong>
+                    {captionParts.rest ? ` ${captionParts.rest}` : ''}
                   </p>
-                  <div className="flex items-center justify-center gap-2">
+                )}
+              </div>
+
+              {/* Playback Controls: Prev / Play-Pause / Next / Speed / Raise Hand */}
+              <div className="flex items-center gap-1.5 shrink-0 md:order-3">
+                <div className="inline-flex items-center gap-0.5 p-1 rounded-full bg-white border border-[#E7E1CF] shadow-2xs text-[#1A1F36]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWaitingForSocratic(false);
+                      setActiveQuizPopup(null);
+                      setLectureCompleted(false);
+                      setActiveStepIndex((i) => Math.max(0, i - 1));
+                    }}
+                    disabled={activeStepIndex === 0}
+                    aria-label="Previous step"
+                    className="w-9 h-9 md:w-10 md:h-10 rounded-full hover:bg-[#F5F0DF] disabled:opacity-30 flex items-center justify-center"
+                  >
+                    <SkipBack className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="toggle-live-play"
+                    onClick={() => {
+                      setIsLivePlaying((prev) => {
+                        const next = !prev;
+                        if (!next) stopAllAudio();
+                        return next;
+                      });
+                    }}
+                    aria-label={isLivePlaying ? 'Pause live lecture' : 'Resume live lecture'}
+                    title={isLivePlaying ? 'Pause live lecture' : 'Resume live lecture'}
+                    className="w-10 h-10 rounded-full bg-[#1B1D36] text-white hover:bg-[#2A2E52] flex items-center justify-center"
+                  >
+                    {isLivePlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWaitingForSocratic(false);
+                      setActiveQuizPopup(null);
+                      setLectureCompleted(false);
+                      setActiveStepIndex((i) => Math.min(lesson.steps.length - 1, i + 1));
+                    }}
+                    disabled={activeStepIndex >= lesson.steps.length - 1}
+                    aria-label="Next step"
+                    className="w-9 h-9 md:w-10 md:h-10 rounded-full hover:bg-[#F5F0DF] disabled:opacity-30 flex items-center justify-center"
+                  >
+                    <SkipForward className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={cycleSpeed}
+                  aria-label="Change narration speed"
+                  className="hidden md:inline-flex items-center justify-center h-10 px-3 rounded-full bg-white border border-[#E7E1CF] hover:bg-[#F5F0DF] text-xs font-mono-tabular font-bold text-[#1A1F36]"
+                >
+                  {playbackRate}x
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopAllAudio();
+                    inputRef.current?.focus();
+                  }}
+                  aria-label="Raise hand to ask a question"
+                  title="Raise hand & ask"
+                  className="hidden sm:flex w-10 h-10 rounded-full bg-white border border-[#E7E1CF] hover:bg-[#FEF9C3] items-center justify-center text-[#1A1F36]"
+                >
+                  <Hand className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Row 2 (mobile: full-width unobstructed) / Center column (desktop) */}
+            <div className="flex-1 min-w-0 space-y-1.5 md:order-2">
+              <div className="hidden md:block">
+                {waitingForSocratic && currentStep?.socraticPrompt ? (
+                  <div data-testid="socratic-wait-card" className="flex items-center gap-3">
+                    <p className="text-xs font-bold text-[#1A1F36] flex-1 min-w-0">{currentStep.socraticPrompt}</p>
                     <button
                       type="button"
                       onClick={() => {
                         setSocraticClearedSteps((prev) => ({ ...prev, [currentStep.id]: true }));
                         setWaitingForSocratic(false);
                       }}
-                      className="px-4 py-1.5 rounded-full bg-[#1B1D36] text-white text-xs font-bold"
+                      className="px-3.5 py-1 rounded-full bg-[#1B1D36] text-white text-xs font-bold shrink-0"
                     >
-                      Continue Lesson →
+                      Continue →
                     </button>
                   </div>
-                </div>
-              ) : (
-                <p className="text-sm sm:text-[15px] leading-relaxed text-[#475569] line-clamp-2">
-                  <strong className="font-bold text-[#1A1F36]">{captionParts.lead}</strong>
-                  {captionParts.rest ? ` ${captionParts.rest}` : ''}
-                </p>
-              )}
+                ) : (
+                  <p className="text-xs leading-snug text-[#475569] line-clamp-1">
+                    <strong className="font-bold text-[#1A1F36]">{captionParts.lead}</strong>
+                    {captionParts.rest ? ` ${captionParts.rest}` : ''}
+                  </p>
+                )}
+              </div>
 
               <form
                 onSubmit={handleInterruptSubmit}
-                className="max-w-md mx-auto flex items-center gap-2 rounded-full border border-[#E8E2D2] bg-white p-1.5 pr-2 shadow-2xs"
+                className="flex items-center gap-2 rounded-full border border-[#DDD5BC] bg-white p-1 pr-1.5 shadow-2xs"
               >
                 <button
                   type="button"
                   onClick={toggleVoiceMic}
                   aria-label={isListening ? 'Stop voice input' : 'Speak question'}
-                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-all shadow-xs ${
+                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors ${
                     isListening ? 'bg-[#E11D48] text-white animate-pulse' : 'bg-[#D90429] hover:bg-[#EF233C] text-white'
                   }`}
                 >
@@ -1807,89 +2414,24 @@ export function WhiteboardStage({
                   type="text"
                   value={interruptInput}
                   onChange={(e) => setInterruptInput(e.target.value)}
-                  placeholder={isInterrupting ? 'Owl Tutor is writing your answer…' : 'Type a message'}
-                  className="flex-1 bg-transparent px-2 text-sm text-[#1A1F36] placeholder:text-[#94A3B8] focus:outline-none"
+                  aria-label="Ask Owl Tutor a question"
+                  placeholder={isInterrupting ? 'Owl Tutor is writing your answer…' : 'Ask Owl Tutor anything…'}
+                  className="flex-1 min-w-0 bg-transparent px-2 text-sm text-[#1A1F36] placeholder:text-[#64748B] focus:outline-none min-h-[36px]"
                 />
-                {interruptInput.trim() && (
-                  <button
-                    type="submit"
-                    disabled={isInterrupting}
-                    aria-label="Ask Owl Tutor"
-                    className="w-8 h-8 rounded-full bg-[#1B1D36] text-white flex items-center justify-center shrink-0"
-                  >
-                    {isInterrupting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                  </button>
-                )}
+                <button
+                  type="submit"
+                  disabled={!interruptInput.trim() || isInterrupting}
+                  aria-label="Ask Owl Tutor"
+                  className="w-9 h-9 rounded-full bg-[#1B1D36] text-white flex items-center justify-center shrink-0 disabled:opacity-30"
+                >
+                  {isInterrupting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                </button>
               </form>
             </div>
-          )}
-        </div>
-      )}
-
-      {/* BOTTOM-RIGHT FLOATING PAPER CONTROLS: Prev/Next Step + Raise Hand (Ask) */}
-      {boardSurfaceMode === 'ai' && (
-        <div className="fixed bottom-5 right-5 z-30 flex items-center gap-2">
-          <div className="inline-flex items-center gap-1 h-11 px-1.5 rounded-full bg-white/95 border border-[#E7E1CF] shadow-sm text-[#1A1F36]">
-            <button
-              type="button"
-              onClick={() => {
-                setWaitingForSocratic(false);
-                setActiveQuizPopup(null);
-                setLectureCompleted(false);
-                setActiveStepIndex((i) => Math.max(0, i - 1));
-              }}
-              disabled={activeStepIndex === 0}
-              aria-label="Previous step"
-              className="w-8 h-8 rounded-full hover:bg-[#F5F0DF] disabled:opacity-30 flex items-center justify-center transition-colors"
-            >
-              <SkipBack className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              data-testid="toggle-live-play"
-              onClick={() => {
-                setIsLivePlaying((prev) => {
-                  const next = !prev;
-                  if (!next) stopAllAudio();
-                  return next;
-                });
-              }}
-              aria-label={isLivePlaying ? 'Pause live lecture' : 'Resume live lecture'}
-              title={isLivePlaying ? 'Pause live lecture' : 'Resume live lecture'}
-              className="w-8 h-8 rounded-full bg-[#1B1D36] text-white hover:bg-[#2A2E52] flex items-center justify-center transition-colors"
-            >
-              {isLivePlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setWaitingForSocratic(false);
-                setActiveQuizPopup(null);
-                setLectureCompleted(false);
-                setActiveStepIndex((i) => Math.min(lesson.steps.length - 1, i + 1));
-              }}
-              disabled={activeStepIndex >= lesson.steps.length - 1}
-              aria-label="Next step"
-              className="w-8 h-8 rounded-full hover:bg-[#F5F0DF] disabled:opacity-30 flex items-center justify-center transition-colors"
-            >
-              <SkipForward className="w-3.5 h-3.5" />
-            </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              stopAllAudio();
-              inputRef.current?.focus();
-            }}
-            aria-label="Raise hand to ask a question"
-            title="Raise hand & ask"
-            className="w-11 h-11 rounded-full bg-white/95 border border-[#E7E1CF] shadow-sm hover:bg-[#FEF9C3] flex items-center justify-center text-[#1A1F36] transition-colors"
-          >
-            <Hand className="w-4 h-4" />
-          </button>
-        </div>
+        </footer>
       )}
     </section>
   );
 }
+

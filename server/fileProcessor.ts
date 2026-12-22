@@ -1,5 +1,5 @@
 import { extractText } from 'unpdf';
-import { auditTextWithGoldfish, auditUploadedFileWithGoldfish } from './egmSecurityGuard';
+import { EgmSecurityError, auditTextWithGoldfish, auditUploadedFileWithGoldfish } from './egmSecurityGuard';
 import { isGeminiConfigured, ocrImageWithGemini } from './geminiClient';
 import { callNvidiaChat, type NvidiaRequestContext } from './nvidiaClient';
 
@@ -27,7 +27,7 @@ export async function processUploadedAttachment(params: {
     buffer,
   });
   if (!fileAudit.safe) {
-    throw new Error(`Blocked file upload: ${fileAudit.reason}`);
+    throw new EgmSecurityError(`Blocked file upload: ${fileAudit.reason}`);
   }
 
   const ext = (params.fileName.match(/\.[a-z0-9]+$/i)?.[0] || '').toLowerCase();
@@ -46,7 +46,7 @@ export async function processUploadedAttachment(params: {
 
     const textAudit = await auditTextWithGoldfish(cleaned, { ctx: params.ctx });
     if (!textAudit.safe) {
-      throw new Error(`Blocked unsafe PDF content: ${textAudit.reason}`);
+      throw new EgmSecurityError(`Blocked unsafe PDF content: ${textAudit.reason}`);
     }
 
     return {
@@ -106,7 +106,7 @@ export async function processUploadedAttachment(params: {
     if (extractedText) {
       const ocrAudit = await auditTextWithGoldfish(extractedText, { ctx: params.ctx });
       if (!ocrAudit.safe) {
-        throw new Error(`Blocked unsafe text detected in image: ${ocrAudit.reason}`);
+        throw new EgmSecurityError(`Blocked unsafe text detected in image: ${ocrAudit.reason}`);
       }
     }
 
@@ -123,7 +123,7 @@ export async function processUploadedAttachment(params: {
   const textContent = buffer.toString('utf8').trim().slice(0, 14_000);
   const textAudit = await auditTextWithGoldfish(textContent, { ctx: params.ctx });
   if (!textAudit.safe) {
-    throw new Error(`Blocked unsafe text inside ${params.fileName}: ${textAudit.reason}`);
+    throw new EgmSecurityError(`Blocked unsafe text inside ${params.fileName}: ${textAudit.reason}`);
   }
 
   return {

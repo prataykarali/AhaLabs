@@ -17,6 +17,7 @@ export interface ScrollyBeatChapter {
 interface AppleScrollyCanvasProps {
   frameSet: PixarFrameSetId;
   chapters?: ScrollyBeatChapter[];
+  scrimVariant?: 'hero' | 'workspace';
   onProgress?: (progress: number) => void;
   children: React.ReactNode;
 }
@@ -93,6 +94,7 @@ const StoryChapterRail = React.memo(function StoryChapterRail({
 export function AppleScrollyCanvas({
   frameSet,
   chapters = [],
+  scrimVariant = 'hero',
   onProgress,
   children,
 }: AppleScrollyCanvasProps) {
@@ -281,8 +283,23 @@ export function AppleScrollyCanvas({
     };
   }, [frameSet, frameCount, isMobileViewport]);
 
-  // Locked 60–120fps rAF Loop — Zero React Re-renders During Scroll
+  // Locked 60–120fps rAF Loop — Zero React Re-renders During Scroll (respects prefers-reduced-motion)
   useEffect(() => {
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion) {
+      const staticFrame = getNearestLoadedFrame(0);
+      if (staticFrame) {
+        drawBlendedFrames(staticFrame, null, 0);
+        lastQuantizedRef.current = 0;
+        if (canvasRef.current) canvasRef.current.dataset.frameIndex = '0';
+      }
+      return;
+    }
+
     let rafId = 0;
     let lastReportedBeat = -1;
 
@@ -361,9 +378,13 @@ export function AppleScrollyCanvas({
     const rect = track.getBoundingClientRect();
     const absoluteTop = window.scrollY + rect.top;
     const scrollable = Math.max(0, rect.height - window.innerHeight);
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.scrollTo({
       top: Math.round(absoluteTop + scrollable * targetPercent),
-      behavior: 'smooth',
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
     });
   };
 
@@ -390,10 +411,10 @@ export function AppleScrollyCanvas({
           data-total-frames={frameCount}
           className="absolute inset-0 w-full h-full block"
         />
-        {/* Feather-light top/bottom edge scrim only — keeps center 50% Pixar scene crystal clear */}
+        {/* Feather-light edge scrim keeps Pixar scenes clearly visible while ensuring readable foreground text */}
         <div
           className="absolute inset-0 pointer-events-none"
-          style={{ background: 'var(--scrim-edge)' }}
+          style={{ background: scrimVariant === 'workspace' ? 'var(--scrim-workspace)' : 'var(--scrim-edge)' }}
         />
       </div>
 
